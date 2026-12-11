@@ -1,14 +1,14 @@
 // The two checks no script can do, with the machine doing the recording: Dan only acts.
 //   (a) physical key presses reach the page (CDP key events skip WebView2's accelerator
-//       filter, so only a real keyboard proves the 8 shortcuts get through; `npm run keys` now
+//       filter, so only a real keyboard proves the 8 shortcuts get through; `pnpm keys` now
 //       covers this with Windows SendInput, so this part is for checking a keyboard itself);
 //   (b) the real native file pickers, for one Import and one Export.
 // It starts the ISOLATED e2e build (own identifier, so beside Dan's own Keymarks, which is never
 // touched) on a COPY of the data, in front, with the debug port. A listener in the page reports
 // every keydown and every status-line change; progress is written to a JSON file as it comes.
 //
-//   cd /d C:\main\projects\keymarks-folders\e2e && npm run manual        (Windows)
-//   npm run manual -- --selftest     plumbing check with synthetic events; no Dan needed
+//   cd /d C:\main\projects\keymarks-folders\e2e && pnpm manual        (Windows)
+//   pnpm manual --selftest     plumbing check with synthetic events; no Dan needed
 //
 // Progress: %LOCALAPPDATA%\Temp\keymarks-manual-checks.json  (WSL: /mnt/c/Users/xhiri/AppData/Local/Temp/)
 //   [{ id, step, captured, detail, at }]   (selftest writes keymarks-manual-checks-selftest.json)

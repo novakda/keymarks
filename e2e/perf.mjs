@@ -2,7 +2,7 @@
 // commands as in tree.mjs, so this times the page only; the store has its own bench:
 // `cargo run --release -p store --example bench`). Prints medians; fails over 100 ms.
 //
-//   npm run perf            (from e2e/)
+//   pnpm perf            (from e2e/)
 
 import { chromium } from 'playwright-core';
 import path from 'node:path';

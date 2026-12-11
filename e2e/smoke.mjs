@@ -4,7 +4,7 @@
 // between results (e.g. `a b` <= `a`), so they hold for any database. No screenshots; output
 // is counts only; UI settings it changes are restored.
 //
-//   npm run smoke            (from e2e/, on Windows; closes and reopens the running app)
+//   pnpm smoke            (from e2e/, on Windows; closes and reopens the running app)
 
 import fs from 'node:fs';
 import http from 'node:http';

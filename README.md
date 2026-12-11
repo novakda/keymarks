@@ -204,7 +204,7 @@ A few decisions worth noting:
 - **Real-data tests** (optional, `PM35_REAL=…\pm35.htm cargo test -- --ignored`): import,
   round-trip and timing on a real collection, an exact-undo check after a full cleanup, and
   both export formats read back field by field.
-- **End-to-end** (`e2e/`: `npm run smoke`, 86 checks, and `npm run folders`, 47): starts the real app with WebView2's
+- **End-to-end** (`e2e/`: `pnpm smoke`, 86 checks, and `pnpm folders`, 47): starts the real app with WebView2's
   debugging port open and drives it with Playwright. It types queries, switches modes,
   sorts, scrolls to the last row, edits, deletes, undoes, checks single-instance, and runs
   a link check against a local test server (it never contacts real sites).
@@ -212,7 +212,7 @@ A few decisions worth noting:
   - Its checks compare results to each other rather than to fixed numbers (for example,
     `a b` returns no more than `a`), so they pass on anyone's collection.
   - Its output contains counts only, never bookmark text.
-  - `npm run keys` presses the shortcut keys through Windows SendInput, the path a real
+  - `pnpm keys` presses the shortcut keys through Windows SendInput, the path a real
     keyboard takes after its driver (CDP key events don't). It needs the isolated
     build in `KEYMARKS_EXE`, an empty data folder, and takes focus for about 15 s.
 
@@ -245,7 +245,7 @@ To load the extension: open `chrome://extensions` (or `edge://extensions`), turn
 **Developer mode**, click **Load unpacked**, and choose `extension/`. In Firefox, use
 `about:debugging` and load it as a temporary add-on.
 
-Tests: `cargo test --workspace`, then `cd e2e && npm install && npm run smoke && npm run folders`.
+Tests: `cargo test --workspace`, then `cd e2e && pnpm install && pnpm smoke && pnpm folders`.
 The end-to-end tests close and reopen the app, unless `KEYMARKS_EXE` points at a build with
 its own identifier, which runs beside yours.
 

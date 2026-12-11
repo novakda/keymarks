@@ -1,6 +1,7 @@
 {
   "name": "keymarks-e2e",
   "private": true,
+  "packageManager": "pnpm@11.16.0",
   "type": "module",
   "scripts": {
     "smoke": "node smoke.mjs",

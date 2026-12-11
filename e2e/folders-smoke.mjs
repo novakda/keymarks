@@ -8,7 +8,7 @@
 // KEYMARKS_E2E_SAVE_FILE stand in for them. The database is read (read-only) to check what
 // the store did. Output is counts and the test's own folder names only.
 //
-//   npm run folders          (from e2e/, on Windows; closes and reopens the running app)
+//   pnpm folders          (from e2e/, on Windows; closes and reopens the running app)
 
 import fs from 'node:fs';
 import os from 'node:os';

@@ -6,7 +6,7 @@
 // Runs only the ISOLATED e2e build (KEYMARKS_EXE, own identifier), on an empty data folder, IN
 // FRONT: the window takes focus for a few seconds per key. Dan's own Keymarks is never touched.
 //   set KEYMARKS_EXE=C:\main\projects\keymarks-folders\target\e2e\debug\keymarks.exe
-//   cd e2e && npm run keys
+//   cd e2e && pnpm keys
 
 import { spawn, execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';

@@ -4,7 +4,7 @@
 // asks the store for, and how notes look. The store's own behaviour is covered by
 // `cargo test -p store`; the real app by smoke.mjs (Windows).
 //
-//   npm run tree            (from e2e/)
+//   pnpm tree            (from e2e/)
 
 import { chromium } from 'playwright-core';
 import path from 'node:path';
