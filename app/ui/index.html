@@ -86,6 +86,7 @@
   #tree { flex: 1; padding-bottom: 6px; }
   #tree li { display: flex; align-items: center; gap: 2px; padding: 2px 8px 2px calc(8px + var(--depth) * 14px); cursor: default; user-select: none; white-space: nowrap; content-visibility: auto; contain-intrinsic-size: auto 22px; }
   #tree li:hover { background: var(--line); }
+  #tree li[hidden] { display: none; } /* the row under an in-place rename */
   #tree li[aria-selected=true] { background: var(--sel); }
   #tree:focus-visible li[aria-selected=true] { outline: 2px solid var(--accent); outline-offset: -2px; }
   #tree .twisty { width: 1.1em; flex: none; text-align: center; color: var(--muted); }
@@ -266,6 +267,9 @@
       <button id="check-all" type="button" role="menuitem" title="F8">Check all links…</button>
       <button id="backups-open" type="button" role="menuitem">Backups…</button>
       <button id="settings-open" type="button" role="menuitem">Settings…</button>
+      <button id="tree-expandall" type="button" role="menuitem">Expand all folders</button>
+      <button id="tree-collapseall" type="button" role="menuitem">Collapse all folders</button>
+      <button id="tree-collapseothers" type="button" role="menuitem" title="Collapse every folder not on the way to the selected one">Collapse other folders</button>
       <button id="track-tree" type="button" role="menuitemcheckbox" aria-checked="false" title="F10">Track the folder tree</button>
       <button id="keys-open" type="button" role="menuitem" title="F1">Keyboard shortcuts</button>
     </div>
@@ -336,9 +340,11 @@
       <tr><td>Ctrl+Shift+N</td><td>New folder inside the selected one (type its name, Enter)</td></tr>
       <tr><td>Ctrl+M</td><td>Move the selected bookmarks (in the list) or folder (in the tree) to a folder</td></tr>
       <tr><td>Drag</td><td>Bookmarks onto a folder to move them; folders onto or between folders; within a folder's list to reorder (when the list isn't sorted)</td></tr>
-      <tr><td>↑ ↓ ← →</td><td>In the folder tree: move, collapse, expand</td></tr>
+      <tr><td>↑ ↓ ← → Home End</td><td>In the folder tree: move, collapse (or go to the parent), expand (or go to the first subfolder), first, last</td></tr>
+      <tr><td>Letters</td><td>In the folder tree: jump to the next folder starting with them (the same letter again cycles)</td></tr>
+      <tr><td>Num + / Num − / Num *</td><td>In the folder tree: expand / collapse the selected folder / expand everything below it (on the top folder: everything). Expand all, Collapse all and Collapse others are in the folder menu and the ⋯ menu</td></tr>
       <tr><td>F10</td><td>Track on / off: the tree follows the selected bookmark's folder (off while searching in a folder)</td></tr>
-      <tr><td>F2 / Del</td><td>In the folder tree: rename / delete the selected folders and everything in them (asks first; Ctrl+Z undoes)</td></tr>
+      <tr><td>F2 or Space / Del</td><td>In the folder tree: rename in place (Enter keeps, Esc cancels) / delete the selected folders and everything in them (asks first; Ctrl+Z undoes)</td></tr>
       <tr><td>Enter</td><td>In the folder tree: go to the folder's list</td></tr>
       <tr><td>Ctrl+D</td><td>Duplicates view on / off: bookmarks with the same link, from every folder (Merge or Keep)</td></tr>
       <tr><td>Ctrl+L</td><td>Dead Links view on / off: broken links from every folder (Esc leaves)</td></tr>
@@ -409,7 +415,7 @@
   <strong id="fctx-title"></strong>
   <button role="menuitem" data-act="new">New folder (Ctrl+Shift+N)</button>
   <button role="menuitem" data-act="note">New note…</button>
-  <button role="menuitem" data-act="rename">Rename… (F2)</button>
+  <button role="menuitem" data-act="rename">Rename (F2)</button>
   <button role="menuitem" data-act="move">Move to folder… (Ctrl+M)</button>
   <button role="menuitem" data-act="sort">Sort folder…</button>
   <button role="menuitem" data-act="openall">Open all</button>
@@ -421,6 +427,10 @@
   <button role="menuitem" data-act="cut">Cut (Ctrl+X)</button>
   <button role="menuitem" data-act="paste">Paste here (Ctrl+V)</button>
   <button role="menuitem" data-act="delete">Delete folder… (Del)</button>
+  <hr>
+  <button role="menuitem" data-act="expandall">Expand all</button>
+  <button role="menuitem" data-act="collapseall">Collapse all</button>
+  <button role="menuitem" data-act="collapseothers">Collapse others</button>
 </div>
 <div id="sctx" class="ctxmenu" role="menu" hidden>
   <strong id="sctx-title"></strong>

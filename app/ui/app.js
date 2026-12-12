@@ -1440,11 +1440,49 @@ async function setFolder(id, { load = true } = {}) {
   refresh({ keepSelection: false });
 }
 
-// Expand state is kept per folder in the database (FLD-08).
-async function setFolded(f, folded) {
-  f.folded = folded;
+// Expand state is kept per folder in the database (FLD-08); any number change in one write (FLD-10).
+function foldMany(ids, folded) {
+  const want = new Set(ids);
+  const change = folders.filter((f) => want.has(f.id) && f.id !== ROOT && !!f.folded !== folded);
+  if (!change.length) return;
+  for (const f of change) f.folded = folded;
   renderTree();
-  invoke('set_folder_folded', { id: f.id, folded }).catch(fail('Saving the tree'));
+  invoke('set_folder_folded', { ids: change.map((f) => f.id), folded }).catch(fail('Saving the tree'));
+  // A collapse may hide the selected folder: select the folder that now shows in its place.
+  let shown = folder;
+  for (let f = folders.find((x) => x.id === folder); f?.parent_id; f = folders.find((x) => x.id === f.parent_id)) {
+    const p = folders.find((x) => x.id === f.parent_id);
+    if (p.id !== ROOT && p.folded) shown = p.id;
+  }
+  if (shown !== folder) setFolder(shown);
+}
+const setFolded = (f, folded) => foldMany([f.id], folded);
+const allFolderIds = () => folders.map((f) => f.id);
+/** Tree commands (FLD-10): Expand All, Collapse All, Collapse Others (all but the path to
+ *  the selected folder), and keypad * (everything below the selected folder). */
+const treeCommands = {
+  expandall: () => foldMany(allFolderIds(), false),
+  collapseall: () => foldMany(allFolderIds(), true),
+  collapseothers: () => foldMany(allFolderIds().filter((id) => !inSubtree(folder, id)), true),
+  expandbelow: () => foldMany(allFolderIds().filter((id) => inSubtree(id, folder)), false),
+};
+
+// Type-ahead (FLD-15): letters jump to the next shown folder whose name starts with them;
+// the same letter again cycles; a pause of a second starts over.
+let typed = '';
+let typedAt = 0;
+const typing = () => Date.now() - typedAt < 1000;
+function typeAhead(ch) {
+  typed = (typing() ? typed : '') + ch.toLowerCase();
+  typedAt = Date.now();
+  const shown = visibleFolders().map(([f]) => f);
+  const i = shown.findIndex((f) => f.id === folder);
+  const cycle = [...typed].every((c) => c === typed[0]);
+  const prefix = cycle ? typed[0] : typed;
+  for (let k = cycle ? 1 : 0; k <= shown.length; k++) {
+    const f = shown[(i + k) % shown.length];
+    if (f.name.toLowerCase().startsWith(prefix)) { if (f.id !== folder) setFolder(f.id); return; }
+  }
 }
 
 $('tree').addEventListener('keydown', (e) => {
@@ -1464,8 +1502,12 @@ $('tree').addEventListener('keydown', (e) => {
     else if (f.parent_id) setFolder(f.parent_id);
   } else if (e.key === 'Home' || e.key === 'End') {
     setFolder(shown[e.key === 'Home' ? 0 : shown.length - 1].id);
-  } else if (e.key === 'F2') {
+  } else if (e.key === 'F2' || (e.key === ' ' && !typing())) {
     renameFolder(f);
+  } else if (e.code === 'NumpadMultiply') {
+    treeCommands.expandbelow();
+  } else if (e.code === 'NumpadAdd' || e.code === 'NumpadSubtract') {
+    if (hasKids) setFolded(f, e.code === 'NumpadSubtract');
   } else if (e.key.toLowerCase() === 'm' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
     const chosen = treeChosen();
     if (chosen.includes(ROOT)) say('The top folder can’t move.');
@@ -1481,6 +1523,8 @@ $('tree').addEventListener('keydown', (e) => {
     else addFromClipboard();
   } else if (e.key === 'Enter') {
     list.focus();
+  } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    typeAhead(e.key);
   } else return;
   e.preventDefault();
 });
@@ -1488,30 +1532,44 @@ $('tree').addEventListener('keydown', (e) => {
 // ---- filing: New folder, Move to folder, drag and drop (FLD-16, ITEM-16, FLD-07) --------
 // Each is one undo step in the store (DATA-04); Ctrl+Z goes through runHistory.
 
+/** A name typed in place in the tree, in a row after `row` (New folder) or over it
+ *  (Rename, FLD-15): Enter or leaving keeps, Esc cancels. `keep` gets the trimmed name. */
+function nameInPlace(row, { value, label, over = false }, keep) {
+  const li = document.createElement('li');
+  li.className = 'naming';
+  li.style.setProperty('--depth', Number(row.style.getPropertyValue('--depth')) + (over ? 0 : 1));
+  const input = document.createElement('input');
+  input.value = value;
+  input.ariaLabel = label;
+  li.append(input);
+  row.after(li);
+  row.hidden = over;
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = busyAware(async (ok) => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim();
+    li.remove();
+    row.hidden = false;
+    $('tree').focus();
+    if (ok && name) await keep(name);
+  });
+  input.onkeydown = (e) => {
+    e.stopPropagation(); // not the tree's keys
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  };
+  input.onblur = () => finish(true);
+}
+
 /** New folder inside `parent`, named in place in the tree (Enter keeps, Esc cancels). */
 function newFolder(parent) {
   const p = folders.find((x) => x.id === parent);
   if (!p || $('tree').querySelector('li.naming')) return;
   if (parent !== ROOT && p.folded) setFolded(p, false); // show where it goes
   const row = $('tree').querySelector(`li[data-id="${parent}"]`);
-  const li = document.createElement('li');
-  li.className = 'naming';
-  li.style.setProperty('--depth', Number(row.style.getPropertyValue('--depth')) + 1);
-  const input = document.createElement('input');
-  input.value = 'New folder';
-  input.ariaLabel = `Name of the new folder in “${p.name}”`;
-  li.append(input);
-  row.after(li);
-  input.focus();
-  input.select();
-  let done = false;
-  const finish = busyAware(async (keep) => {
-    if (done) return;
-    done = true;
-    const name = input.value.trim();
-    li.remove();
-    $('tree').focus();
-    if (!keep || !name) return;
+  nameInPlace(row, { value: 'New folder', label: `Name of the new folder in “${p.name}”` }, async (name) => {
     try {
       const id = await invoke('create_folder', { parent, name });
       await refreshFolders();
@@ -1519,11 +1577,22 @@ function newFolder(parent) {
       say(`Folder “${name}” created. (Ctrl+Z undoes)`);
     } catch (e) { fail('New folder')(e); }
   });
-  input.onkeydown = (e) => {
-    e.stopPropagation(); // not the tree's keys
-    if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-  };
-  input.onblur = () => finish(true);
+}
+
+/** Rename in place (F2 or Space in the tree, FLD-15): one undo step. */
+function renameFolder(f) {
+  if (f.id === ROOT) { say('The top folder can’t be renamed.'); return; }
+  const row = $('tree').querySelector(`li[data-id="${f.id}"]`);
+  if (!row || $('tree').querySelector('li.naming')) return;
+  nameInPlace(row, { value: f.name, label: `New name for “${f.name}”`, over: true }, async (name) => {
+    if (name === f.name) return;
+    try {
+      await invoke('rename_folder', { id: f.id, name });
+      await refreshFolders();
+      render();
+      say(`Renamed to “${name}”. (Ctrl+Z undoes)`);
+    } catch (e) { fail('Rename')(e); }
+  });
 }
 
 const folderPath = (id) => {
@@ -1545,7 +1614,7 @@ const moveItems = busyAware(async (what, to, beside = null) => {
   try {
     await invoke('move_items', { folders: what.folders ?? [], bookmarks: what.bookmarks ?? [], to, beside });
     const dest = folders.find((x) => x.id === to);
-    if (what.folders?.length && dest && to !== ROOT && dest.folded) await invoke('set_folder_folded', { id: to, folded: false }); // show it arrive
+    if (what.folders?.length && dest && to !== ROOT && dest.folded) await invoke('set_folder_folded', { ids: [to], folded: false }); // show it arrive
     await refreshFolders();
     await refresh();
     say(`Moved ${describe(what)} to “${folderName(to)}”. (Ctrl+Z undoes)`);
@@ -1694,16 +1763,6 @@ document.addEventListener('keydown', (e) => {
   newFolder(folder);
 });
 
-const renameFolder = busyAware(async (f) => {
-  const name = prompt('Rename folder:', f.name);
-  if (!name?.trim() || name.trim() === f.name) return;
-  try {
-    await invoke('rename_folder', { id: f.id, name });
-    await refreshFolders();
-    render();
-  } catch (e) { fail('Rename')(e); }
-});
-
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** Delete the chosen folders and everything below them (ITEM-14, FLD-06): one confirm
@@ -1774,6 +1833,7 @@ $('fctx').addEventListener('click', (e) => {
   else if (['openall', 'check', 'addkw', 'rmkw'].includes(act)) folderBookmarks(act);
   else if (act === 'inbox') setInbox(f);
   else if (act === 'sort') openSort(f);
+  else if (treeCommands[act]) treeCommands[act]();
 });
 
 /** Open all, Check links, Add or Remove keywords on every bookmark in the chosen folders
@@ -1835,6 +1895,7 @@ const setInbox = busyAware(async (f) => {
 document.addEventListener('click', (e) => { if (!$('fctx').contains(e.target)) $('fctx').hidden = true; });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('fctx').hidden = true; });
 $('new-folder').onclick = () => newFolder(folder);
+for (const act of ['expandall', 'collapseall', 'collapseothers']) $(`tree-${act}`).onclick = treeCommands[act];
 
 // Saved and Keywords collapse to their headings; the choice is kept per machine.
 for (const pane of ['saved-pane', 'kw-pane']) {

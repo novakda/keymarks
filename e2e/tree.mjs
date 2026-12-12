@@ -39,6 +39,8 @@ function fakeTauri() {
   const calls = (window.__calls = []);
   window.__setStatus = (title, st) => { const b = items.find((x) => x.title === title); b.check_status = st; };
   window.__addItem = (folderId, title, url) => items.push(bm(nextId++, folderId, 99, title, url));
+  // A folder made elsewhere (the live refresh picks it up), for the tree-command checks.
+  window.__addFolder = (parent_id, name) => { folders.push({ id: nextId++, parent_id, name, position: 99, folded: true }); window.__version = (window.__version ?? 1) + 1; };
   let nextId = 100;
   // What the browser host does through its own connection: the store's data_version moves.
   // `fresh`: the New Item Folder was deleted, so the add makes a new one.
@@ -86,7 +88,7 @@ function fakeTauri() {
     },
     saved_items: () => [],
     schedule_names: () => [],
-    set_folder_folded: ({ id, folded }) => { folders.find((f) => f.id === id).folded = folded; },
+    set_folder_folded: ({ ids, folded }) => { for (const f of folders) if (ids.includes(f.id)) f.folded = folded; },
     create_folder: ({ parent, name }) => {
       snap(`New folder “${name.trim()}”`);
       const id = nextId++;
@@ -219,7 +221,7 @@ check('keywords follow the folder too', (await calls('keywords')).at(-1).opts.fo
 
 await item('Work').locator('.twisty').click();
 check('expanding shows the child folder', JSON.stringify(await tree()) === '["Bookmarks","Work","Clients","Home"]', JSON.stringify(await tree()));
-check('the expand state is saved', JSON.stringify((await calls('set_folder_folded')).at(-1)) === '{"id":2,"folded":false}');
+check('the expand state is saved', JSON.stringify((await calls('set_folder_folded')).at(-1)) === '{"ids":[2],"folded":false}');
 await page.focus('#tree');
 await page.keyboard.press('ArrowLeft');
 check('Left collapses', JSON.stringify(await tree()) === '["Bookmarks","Work","Home"]');
@@ -268,9 +270,12 @@ await idle();
 check('New folder creates it inside the folder and selects it', JSON.stringify((await calls('create_folder')).at(-1)) === '{"parent":2,"name":"Projects"}' && (await page.textContent('#tree li[aria-selected=true] .name')) === 'Projects');
 check('its parent opens to show it', (await tree()).includes('Projects'));
 
-answer('Side projects');
 await page.focus('#tree');
 await page.keyboard.press('F2');
+check('F2 renames in place: the name in an input over the row', (await page.inputValue('#tree li.naming input:focus')) === 'Projects'
+  && await page.isHidden('#tree li[aria-selected=true]'));
+await page.keyboard.type('Side projects');
+await page.keyboard.press('Enter');
 await idle();
 check('F2 renames', (await tree()).includes('Side projects'), JSON.stringify(await tree()));
 
@@ -739,10 +744,136 @@ check('Save sends every switch as url_rules', JSON.stringify(saved) === '{"proto
   check('a New Item Folder the add made shows in the tree', made, `${before} -> ${JSON.stringify(await tree())}`);
 }
 
+// ---- Tree commands (FLD-10) and the tree keyboard (FLD-15) ----
+{
+  await page.reload();
+  await idle();
+  // Bookmarks > Work > Clients > Contracts; Home > Garden; Hobbies. All collapsed.
+  await page.evaluate(() => { window.__addFolder(3, 'Contracts'); window.__addFolder(4, 'Garden'); window.__addFolder(1, 'Hobbies'); });
+  await page.waitForFunction(() => [...document.querySelectorAll('#tree li .name')].some((e) => e.textContent === 'Hobbies'), null, { timeout: 4000 });
+  await item('Bookmarks').click();
+  await idle();
+  const shown = async () => JSON.stringify(await tree());
+  const writes = async () => (await calls('set_folder_folded')).length;
+  const sel = () => page.textContent('#tree li[aria-selected=true] .name');
+  const more = async (id) => { await page.click('#more summary'); await page.click(`#${id}`); await idle(); };
+
+  let n = await writes();
+  await item('Bookmarks').click({ button: 'right' });
+  await page.click('#fctx [data-act=expandall]');
+  await idle();
+  check('folder menu Expand all opens every folder', await shown() === '["Bookmarks","Work","Clients","Contracts","Home","Garden","Hobbies"]', await shown());
+  check('Expand all is one store write', (await writes()) === n + 1 && (await calls('set_folder_folded')).at(-1).ids.length >= 3, JSON.stringify((await calls('set_folder_folded')).slice(n)));
+
+  n = await writes();
+  await more('tree-collapseall');
+  check('⋯ menu Collapse all folds everything to the top level', await shown() === '["Bookmarks","Work","Home","Hobbies"]', await shown());
+  check('Collapse all is one store write', (await writes()) === n + 1);
+
+  await more('tree-expandall');
+  await item('Contracts').click();
+  await idle();
+  n = await writes();
+  await item('Contracts').click({ button: 'right' });
+  await page.click('#fctx [data-act=collapseothers]');
+  await idle();
+  check('Collapse others keeps the path to the selected folder open and folds the rest', await shown() === '["Bookmarks","Work","Clients","Contracts","Home","Hobbies"]'
+    && (await sel()) === 'Contracts', await shown());
+  const others = (await calls('set_folder_folded')).at(-1);
+  check('Collapse others is one store write, of only the folders off the path', (await writes()) === n + 1
+    && others.folded && others.ids.includes(4) && !others.ids.some((id) => [1, 2, 3].includes(id)), JSON.stringify(others));
+
+  await more('tree-collapseall');
+  check('Collapse all with a hidden selection selects the folder now shown in its place', (await sel()) === 'Work' && (await titles()).includes('Wiki'), await sel());
+  check('menu items keep the tree focusable and one folder selected', (await page.$$('#tree li[aria-selected=true]')).length === 1);
+
+  // Keypad: * opens everything below the selected folder, + and - open and close it.
+  await page.focus('#tree');
+  await page.keyboard.press('NumpadMultiply');
+  check('Num * expands everything below the selected folder only', await shown() === '["Bookmarks","Work","Clients","Contracts","Home","Hobbies"]', await shown());
+  await page.keyboard.press('NumpadSubtract');
+  check('Num - collapses the selected folder (aria-expanded false)', await shown() === '["Bookmarks","Work","Home","Hobbies"]'
+    && (await item('Work').getAttribute('aria-expanded')) === 'false', await shown());
+  await page.keyboard.press('NumpadAdd');
+  check('Num + expands it again (aria-expanded true)', (await shown()).includes('Clients') && (await item('Work').getAttribute('aria-expanded')) === 'true', await shown());
+  await page.keyboard.press('Home');
+  await idle();
+  check('Home selects the top folder', (await sel()) === 'Bookmarks');
+  await page.keyboard.press('NumpadMultiply');
+  check('Num * on the top folder expands the whole tree', await shown() === '["Bookmarks","Work","Clients","Contracts","Home","Garden","Hobbies"]', await shown());
+  await page.keyboard.press('End');
+  await idle();
+  check('End selects the last shown folder', (await sel()) === 'Hobbies');
+  await page.keyboard.press('ArrowUp');
+  await idle();
+  check('Up moves the selection and the list follows', (await sel()) === 'Garden');
+  await page.keyboard.press('ArrowLeft');
+  await idle();
+  check('Left on a folder with nothing open goes to its parent', (await sel()) === 'Home');
+  await page.keyboard.press('ArrowDown');
+  await idle();
+  check('Down moves down', (await sel()) === 'Garden');
+
+  // Type-ahead.
+  await page.keyboard.press('Home');
+  await page.waitForTimeout(1100);
+  await page.keyboard.press('h');
+  await idle();
+  check('a letter jumps to the next folder starting with it', (await sel()) === 'Home', await sel());
+  await page.keyboard.press('h');
+  await idle();
+  check('the same letter again cycles to the next one', (await sel()) === 'Hobbies', await sel());
+  await page.keyboard.press('h');
+  await idle();
+  check('and wraps around', (await sel()) === 'Home', await sel());
+  await page.waitForTimeout(1100);
+  await page.keyboard.type('co');
+  await idle();
+  check('typed letters match the start of a name (co → Contracts, past Clients)', (await sel()) === 'Contracts', await sel());
+  check('type-ahead keeps the tree focused', await page.evaluate(() => document.activeElement.id === 'tree'));
+
+  // Space renames in place (once typing has paused); Esc cancels; Enter keeps, one undo step.
+  await page.keyboard.press('Space');
+  check('Space mid-type is part of the name, not a rename', !(await page.isVisible('#tree li.naming')));
+  await page.waitForTimeout(1100);
+  await item('Home').click();
+  await idle();
+  await page.focus('#tree');
+  const renames = (await calls('rename_folder')).length;
+  await page.keyboard.press('F2');
+  await page.keyboard.type('Nope');
+  await page.keyboard.press('Escape');
+  check('Esc cancels the rename: no store call, the name and focus come back', (await calls('rename_folder')).length === renames
+    && (await shown()).includes('"Home"') && await page.evaluate(() => document.activeElement.id === 'tree') && await page.isVisible('#tree li[aria-selected=true]'));
+  await page.keyboard.press('Space');
+  check('Space renames in place', (await page.inputValue('#tree li.naming input:focus')) === 'Home');
+  await page.keyboard.type('House');
+  await page.keyboard.press('Enter');
+  await idle();
+  check('Enter keeps the new name, one store call', (await calls('rename_folder')).length === renames + 1 && (await shown()).includes('"House"')
+    && /^Renamed to “House”/.test(await status()), await status());
+  await page.keyboard.press('Control+z');
+  await idle();
+  check('Ctrl+Z undoes the rename in one step', (await shown()).includes('"Home"') && !(await shown()).includes('House'), await shown());
+  await page.focus('#tree');
+  await item('Bookmarks').click();
+  await idle();
+  await page.focus('#tree');
+  await page.keyboard.press('F2');
+  check('the top folder is not renamed', !(await page.isVisible('#tree li.naming')) && /can’t be renamed/.test(await status()), await status());
+
+  // Keys that were there before still work from the tree.
+  await page.keyboard.press('Control+Shift+N');
+  check('Ctrl+Shift+N still names a new folder in place (not a type-ahead n)', await page.isVisible('#tree li.naming input:focus') && (await page.inputValue('#tree li.naming input')) === 'New folder');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  check('Enter in the tree goes to the folder\'s list', await page.evaluate(() => document.activeElement.id === 'list'));
+}
+
 // F1 list (SYS-09, Q18): every folder key that works now is listed.
 {
   const keys = await page.$$eval('#keys-dlg td:first-child', (els) => els.map((e) => e.textContent));
-  const want = ['Ctrl+Shift+N', 'F2 / Del', 'Ctrl+M', 'Ctrl+X', 'Ctrl+V', 'F10', 'Ctrl+Shift+F', 'Ctrl+Shift+L', 'Ctrl+D', 'Ctrl+L'];
+  const want = ['Ctrl+Shift+N', 'F2 or Space / Del', 'Letters', 'Num + / Num − / Num *', '↑ ↓ ← → Home End', 'Ctrl+M', 'Ctrl+X', 'Ctrl+V', 'F10', 'Ctrl+Shift+F', 'Ctrl+Shift+L', 'Ctrl+D', 'Ctrl+L'];
   const missing = want.filter((k) => !keys.includes(k));
   check('the F1 list names every built folder key', !missing.length, `missing ${missing.join(', ')}`);
 }

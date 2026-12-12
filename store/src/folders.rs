@@ -313,9 +313,11 @@ impl Store {
             .collect()
     }
 
-    /// Expand (false) or collapse (true) a folder in the tree. False if it doesn't exist.
-    pub fn set_folded(&self, id: i64, folded: bool) -> Result<bool> {
-        Ok(self.conn.execute("UPDATE folder SET folded = ?2 WHERE id = ?1", params![id, folded])? == 1)
+    /// Expand (false) or collapse (true) folders in the tree (FLD-08, FLD-10): one statement
+    /// however many, so Expand All is one write. Returns how many exist.
+    pub fn set_folded(&self, ids: &[i64], folded: bool) -> Result<usize> {
+        let json = serde_json::to_string(ids).expect("ids serialize");
+        self.conn.execute("UPDATE folder SET folded = ?2 WHERE id IN (SELECT value FROM json_each(?1))", params![json, folded])
     }
 
     /// A folder's subfolders and bookmarks in stored order.
@@ -982,7 +984,7 @@ mod tests {
         s.move_items(&[f], &[], g, None).unwrap();
         // Changes the history doesn't own survive an undo of a move: a visit, the expand state.
         s.conn.execute("UPDATE bookmark SET visits = 7 WHERE id = ?1", [ids[0]]).unwrap();
-        s.set_folded(f, false).unwrap();
+        s.set_folded(&[f], false).unwrap();
         assert!(s.delete_folder(g).unwrap());
         let end = (names(&s, ROOT), names(&s, f));
 
@@ -1031,14 +1033,30 @@ mod tests {
             let all = s.folders().unwrap();
             assert_eq!(all.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Bookmarks", "A", "P", "C"], "root, then by parent and position");
             assert!(all.iter().all(|f| f.folded), "new folders start collapsed");
-            assert!(s.set_folded(p, false).unwrap());
-            assert!(!s.set_folded(9999, false).unwrap());
+            assert_eq!(s.set_folded(&[p], false).unwrap(), 1);
+            assert_eq!(s.set_folded(&[9999], false).unwrap(), 0);
             let _ = a;
             (p, c)
         };
         let s = Store::open(&db.0).unwrap();
         assert!(!s.folder(p).unwrap().unwrap().folded, "kept across restarts");
         assert!(s.folder(c).unwrap().unwrap().folded);
+    }
+
+    #[test]
+    fn expand_and_collapse_many_in_one_write() {
+        let mut s = Store::open(":memory:").unwrap();
+        let a = s.create_folder(ROOT, "A", None).unwrap().unwrap();
+        let b = s.create_folder(a, "B", None).unwrap().unwrap();
+        let c = s.create_folder(ROOT, "C", None).unwrap().unwrap();
+        let before = s.history_labels();
+        assert_eq!(s.set_folded(&[a, b, c, 9999], false).unwrap(), 3, "missing ids are skipped");
+        assert!(s.folders().unwrap().iter().filter(|f| f.id != ROOT).all(|f| !f.folded), "Expand All");
+        assert_eq!(s.set_folded(&[b, c], true).unwrap(), 2);
+        let folded: Vec<_> = s.folders().unwrap().into_iter().filter(|f| f.folded && f.id != ROOT).map(|f| f.id).collect();
+        assert_eq!(folded, [c, b], "Collapse Others keeps the path (a) open");
+        assert_eq!(s.set_folded(&[], true).unwrap(), 0);
+        assert_eq!(s.history_labels(), before, "view state, not an undo step");
     }
 
     #[test]
