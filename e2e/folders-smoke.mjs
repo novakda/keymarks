@@ -1,4 +1,4 @@
-// The folder features in the real app (the folders test plan, 21 checks plus 22-24 for step 8, 25 for step 9, 26-27 for step 10, 28+ for the rest of P1), driven through the
+// The folder features in the real app (the folders test plan, 21 checks plus 22-24 for step 8, 25 for step 9, 26-27 for step 10, 28-39 for the rest of P1, 40-41 for the tree commands and keys), driven through the
 // WebView2 debugging port with real key and pointer events. It runs on a COPY of the user's
 // last pre-folders database (bookmarks.db.v5.bak, else bookmarks.pre-folders.db, beside the
 // real one), so the upgrade is tested on real data; the original is never opened. The page's
@@ -331,14 +331,17 @@ try {
   await openFolder(alpha.id);
   check('11 reorder rows; the order survives a restart', reordered && (await shown()).ids.join() === orderBefore && itemsIn(alpha.id).join() === orderBefore);
 
-  // 3. F2 rename: the prompt opens with the name, the new one is saved.
+  // 3. F2 rename in place (FLD-15): an input over the row holds the name; Enter saves it.
   await openFolder(beta.id);
   dialogsSeen.length = 0;
-  answers.push('Kmzqbeta renamed');
   await key('F2', '#tree');
-  const d3 = dialogsSeen[0];
-  check('3 F2 rename: the prompt renders and the name saves', d3?.type === 'prompt' && d3.message === 'Rename folder:' && d3.value === 'Kmzqbeta'
-    && sql('SELECT name FROM folder WHERE id = ?', beta.id)[0].name === 'Kmzqbeta renamed' && (await page.textContent(`${treeLi(beta.id)} .name`)) === 'Kmzqbeta renamed', JSON.stringify(d3?.type));
+  const d3 = await page.inputValue('#tree li.naming input:focus').catch(() => null);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Kmzqbeta renamed');
+  await page.keyboard.press('Enter');
+  await idle();
+  check('3 F2 renames in place and the name saves', d3 === 'Kmzqbeta' && !dialogsSeen.length
+    && sql('SELECT name FROM folder WHERE id = ?', beta.id)[0].name === 'Kmzqbeta renamed' && (await page.textContent(`${treeLi(beta.id)} .name`)) === 'Kmzqbeta renamed', `input ${d3}, dialogs ${dialogsSeen.length}`);
 
   // 6. New note (folder menu): ✎ mark, text not URL, double-click opens nothing.
   await page.click(treeLi(alpha.id), { button: 'right' });
@@ -816,7 +819,7 @@ try {
     await page.keyboard.press('F1');
     await page.waitForSelector('#keys-dlg[open]');
     const keys = await page.$$eval('#keys-dlg td:first-child', (els) => els.map((e) => e.textContent));
-    const missing = ['Ctrl+Shift+N', 'F2 / Del', 'Ctrl+M', 'Ctrl+X', 'Ctrl+V', 'F10', 'Ctrl+Shift+F', 'Ctrl+Shift+L', 'Ctrl+D', 'Ctrl+L'].filter((k) => !keys.includes(k));
+    const missing = ['Ctrl+Shift+N', 'F2 or Space / Del', 'Letters', 'Num + / Num − / Num *', 'Ctrl+M', 'Ctrl+X', 'Ctrl+V', 'F10', 'Ctrl+Shift+F', 'Ctrl+Shift+L', 'Ctrl+D', 'Ctrl+L'].filter((k) => !keys.includes(k));
     await page.keyboard.press('Escape');
     check('36 F1 lists every built folder key', !missing.length, `missing ${missing.join(', ') || 'none'}`);
   }
@@ -868,6 +871,72 @@ try {
     hostSend({ type: 'add', url: 'https://kmzq-e2e-live2.example/', title: 'Kmzq live add 2' });
     const inList = await page.waitForFunction(() => [...document.querySelectorAll('#list .title, #table td')].some((e) => e.textContent.includes('Kmzq live add 2')), null, { timeout: 6000 }).then(() => true, () => false);
     check('39 an extension add shows in the open tree and list without a refresh', first?.ok && inTree && inList, `add ${first?.ok}, tree ${inTree}, list ${inList}`);
+  }
+
+  // 40. Tree commands (FLD-10): Expand all, Collapse others, Collapse all from the menus write
+  // the folded column; keypad * opens everything below the folder, Num - and + close and open it.
+  {
+    await openFolder(ROOT);
+    await newFolderHere('Kmzqtc top');
+    const top = folderRow('Kmzqtc top');
+    await newFolderHere('Kmzqtc mid'); // inside top, now selected
+    const mid = folderRow('Kmzqtc mid');
+    await newFolderHere('Kmzqtc low');
+    const low = folderRow('Kmzqtc low');
+    const folded = (f) => folderRow(f.name).folded === 1;
+    await menu('tree-expandall');
+    await idle();
+    const allOpen = sql('SELECT count(*) AS n FROM folder WHERE folded = 1 AND id <> ?', ROOT)[0].n === 0;
+    await openFolder(low.id);
+    await page.click(treeLi(low.id), { button: 'right' });
+    await page.click('#fctx [data-act=collapseothers]');
+    await idle();
+    const pathOpen = !folded(top) && !folded(mid) && (await page.isVisible(treeLi(low.id)));
+    const othersShut = sql('SELECT count(*) AS n FROM folder WHERE folded = 0 AND id NOT IN (?, ?, ?, ?)', ROOT, top.id, mid.id, low.id)[0].n === 0;
+    await menu('tree-collapseall');
+    await idle();
+    const shut = folded(top) && folded(mid) && (await treeSelected()) === top.id;
+    await key('NumpadMultiply', '#tree');
+    const star = !folded(top) && !folded(mid) && (await page.isVisible(treeLi(low.id)));
+    await key('NumpadSubtract', '#tree');
+    const minus = folded(top) && (await page.getAttribute(treeLi(top.id), 'aria-expanded')) === 'false';
+    await key('NumpadAdd', '#tree');
+    const plus = !folded(top) && (await page.getAttribute(treeLi(top.id), 'aria-expanded')) === 'true';
+    check('40 Expand all, Collapse others, Collapse all and Num * - + change the tree and the folded column',
+      allOpen && pathOpen && othersShut && shut && star && minus && plus,
+      `all ${allOpen}, path ${pathOpen}, others ${othersShut}, shut ${shut}, * ${star}, - ${minus}, + ${plus}`);
+  }
+
+  // 41. Tree keyboard (FLD-15): a letter jumps, the same letter cycles; Space renames in place
+  // (Esc cancels, Enter keeps, one Ctrl+Z undoes); Enter goes to the list.
+  {
+    const top = folderRow('Kmzqtc top');
+    const mid = folderRow('Kmzqtc mid');
+    await openFolder(top.id);
+    await page.focus('#tree');
+    await page.waitForTimeout(1100);
+    await page.keyboard.type('kmzqtc m');
+    await idle();
+    const jumped = (await treeSelected()) === mid.id;
+    await page.waitForTimeout(1100);
+    await key('Space', '#tree');
+    const opened = (await page.inputValue('#tree li.naming input:focus').catch(() => null)) === 'Kmzqtc mid';
+    await page.keyboard.press('Escape');
+    await idle();
+    const cancelled = folderRow('Kmzqtc mid')?.id === mid.id && !(await page.isVisible('#tree li.naming'));
+    await key('Space', '#tree');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Kmzqtc renamed');
+    await page.keyboard.press('Enter');
+    await idle();
+    const renamed = sql('SELECT name FROM folder WHERE id = ?', mid.id)[0]?.name === 'Kmzqtc renamed';
+    await key('Control+z', '#tree');
+    const undone = sql('SELECT name FROM folder WHERE id = ?', mid.id)[0]?.name === 'Kmzqtc mid';
+    await key('Enter', '#tree');
+    const toList = await page.evaluate(() => ['list', 'tablewrap'].includes(document.activeElement.id));
+    check('41 type-ahead jumps; Space renames in place (Esc cancels, Enter keeps, Ctrl+Z undoes); Enter goes to the list',
+      jumped && opened && cancelled && renamed && undone && toList,
+      `jump ${jumped}, input ${opened}, esc ${cancelled}, renamed ${renamed}, undo ${undone}, list ${toList}`);
   }
 } catch (e) {
   log(e.stack);

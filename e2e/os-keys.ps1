@@ -2,7 +2,7 @@
 # WebView2's accelerator filter included) to the window of process <ProcessId>, after bringing
 # that window to the front. If the window isn't in front, nothing is sent (exit 3): keys never
 # go to whatever else has focus.
-#   powershell -File os-keys.ps1 <pid> ctrl+shift+n      (names: ctrl shift alt f1..f12 del esc a..z)
+#   powershell -File os-keys.ps1 <pid> ctrl+shift+n      (names: ctrl shift alt f1..f12 del esc space multiply add subtract a..z; the last three are the keypad's)
 param([int]$ProcessId, [string]$Chord)
 Add-Type @'
 using System;
@@ -41,7 +41,7 @@ public static class OsKeys {
   }
 }
 '@
-$named = @{ ctrl = 0x11; shift = 0x10; alt = 0x12; del = 0x2E; esc = 0x1B }
+$named = @{ ctrl = 0x11; shift = 0x10; alt = 0x12; del = 0x2E; esc = 0x1B; space = 0x20; multiply = 0x6A; add = 0x6B; subtract = 0x6D }
 $vks = @(); $ext = @()
 foreach ($k in $Chord.ToLower().Split('+')) {
   if ($named.ContainsKey($k)) { $vks += [uint16]$named[$k] }

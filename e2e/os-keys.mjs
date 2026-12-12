@@ -54,14 +54,15 @@ async function arrives(chord) {
   const parts = chord.split('+');
   const want = parts.at(-1);
   const got = await page.evaluate(() => window.__keys);
-  const hit = got.find((k) => k.trusted && k.key.toLowerCase() === ({ del: 'delete' }[want] ?? want)
+  const hit = got.find((k) => k.trusted && k.key.toLowerCase() === ({ del: 'delete', space: ' ', multiply: '*', add: '+', subtract: '-' }[want] ?? want)
     && k.ctrl === parts.includes('ctrl') && k.shift === parts.includes('shift'));
   check(`${chord} reaches the page as a real key${hit ? '' : ` (got ${JSON.stringify(got.map((k) => k.key))})`}`, hit);
   press('esc'); // close whatever the key opened
   await sleep(200);
 }
 
-for (const chord of ['ctrl+shift+n', 'f2', 'ctrl+m', 'ctrl+z', 'ctrl+shift+f', 'ctrl+shift+l', 'del', 'ctrl+n']) await arrives(chord);
+// Tree keys (FLD-10, FLD-15): the keypad keys and Space must get past WebView2's accelerators too.
+for (const chord of ['ctrl+shift+n', 'f2', 'ctrl+m', 'ctrl+z', 'ctrl+shift+f', 'ctrl+shift+l', 'del', 'ctrl+n', 'space', 'multiply', 'add', 'subtract']) await arrives(chord);
 await page.evaluate(() => { window.__keys = []; });
 press('f1');
 await sleep(500);
