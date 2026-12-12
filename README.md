@@ -52,7 +52,10 @@ So this project is two things:
 - **A folder tree, Explorer style.** Folders sit beside the list, the way Windows Explorer
   shows them, and the list shows the chosen folder. Create, rename and delete folders in
   place, **Move to folder** or drag and drop, and **Sort folder** by title, URL, last visit
-  or date added. Every change is one undo step.
+  or date added. Every change is one undo step. Expand all, Collapse all and Collapse
+  others are in the folder and ⋯ menus. The tree works from the keyboard as Explorer's does:
+  arrows, Home/End, type a name's first letters to jump, F2 or Space to rename in place,
+  keypad * + − to expand everything below, expand and collapse.
 - **Multi-folder selection and Explorer-style Cut/Paste.** Select several folders at once
   (Ctrl/Shift click), cut them with Ctrl+X and paste with Ctrl+V; cut items are dimmed
   and nothing moves until you paste, and Esc cancels. Deleting a folder deletes its subtree, and the confirmation shows the
