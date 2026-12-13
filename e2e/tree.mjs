@@ -881,6 +881,12 @@ check('Save sends every switch as url_rules', JSON.stringify(saved) === '{"proto
   await page.keyboard.press('Escape');
   await page.keyboard.press('Enter');
   check('Enter in the tree goes to the folder\'s list', await page.evaluate(() => document.activeElement.id === 'list'));
+  // Table view shows #tablewrap, not #list (real-app check 41 caught Enter doing nothing there).
+  await page.click('#view-table');
+  await page.focus('#tree');
+  await page.keyboard.press('Enter');
+  check('Enter in the tree goes to the table in table view', await page.evaluate(() => document.activeElement.id === 'tablewrap'));
+  await page.click('#view-cards');
 }
 
 // ---- FLD-12 Backspace, VIEW-04 F5, FLD-09 restore, FLD-17 Delete Empty Folders, FIND-13 Find similar ----

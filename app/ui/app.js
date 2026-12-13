@@ -1539,7 +1539,7 @@ $('tree').addEventListener('keydown', (e) => {
     if (cutMark) pasteCut(folder);
     else addFromClipboard();
   } else if (e.key === 'Enter') {
-    list.focus();
+    scroller().focus();
   } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
     typeAhead(e.key);
   } else return;
