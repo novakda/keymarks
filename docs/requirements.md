@@ -1,5 +1,10 @@
 # Keymarks: feature parity with Powermarks 3.5
 
+**Phase 1.** This is the original requirements inventory: parity with Powermarks 3.5, which has
+no folders. Phase 2 adds a folder tree and other features from Compass 2.83; the ones built so
+far are in [compass-addendum.md](compass-addendum.md). Where a phase 2 feature changed a row's
+status here, the row names the phase 2 ID.
+
 Target: rebuild Powermarks 3.5 (build 344, Kaylon Technologies, 2002) as a Windows desktop app
 (Tauri 2 + Rust + SQLite FTS5, plain HTML/JS UI) plus an MV3 extension (Chrome/Edge/Firefox)
 that talks to it over native messaging.
@@ -21,6 +26,8 @@ Status: **done**, **partial**, **todo**, **drop** (deliberately not rebuilt).
   every search engine the keyword `search`, then type `search` to see them all. Kaylon left out
   folders on purpose: folders are slow to browse, need upkeep, force one category per item, and
   can't show arbitrary groups.
+  (Keymarks phase 2 adds a folder tree on top of the keywords: see
+  [compass-addendum.md](compass-addendum.md).)
 - **Instant, incremental search.** The search field is always active and results update with each
   keystroke. Two modes: keyword search (keywords field only, prefix matching, Boolean `& | !`,
   parentheses) and exact string search (substring in chosen fields).
@@ -68,7 +75,7 @@ Status: **done**, **partial**, **todo**, **drop** (deliberately not rebuilt).
 | DISP-03 | Reorder columns | Ctrl+drag headers (§5.3) | Drag headers | P2 | done (drag a header onto another; order remembered with the shown columns) |
 | DISP-04 | Click-to-sort columns | §5.3; ini `display.sort_prop`, `sort_order` | Click header toggles asc/desc; persist | P1 | done |
 | DISP-05 | Two-level stable sort | Ties broken by the previous sort key (b326) | `ORDER BY new, previous` | P2 | done |
-| DISP-06 | Resort on demand | F5 Refresh (b282) | Not needed if the list re-queries live; keep F5 as refresh | P3 | todo |
+| DISP-06 | Resort on demand | F5 Refresh (b282) | Not needed if the list re-queries live; keep F5 as refresh | P3 | done (F5 runs the search again and re-reads folders and keywords; phase 2 VIEW-04) |
 | DISP-07 | Status icon per row | Waiting/Checking/Error/Changed icons (§5.4.4) | Small icon or emoji column | P1 | done (title mark in cards and table, Status column; ◌ Waiting while a check runs) |
 | DISP-08 | Customisable status icons | Options > Icons; ini `gui.status_ind_map` (§8.1.9) | Drop; fixed accessible icons plus tooltip text | P3 | drop |
 | DISP-09 | Rating colour coding | readme "Color code bookmarks based on their rating"; ini `colors.ratings` | Row tint or badge colour scale by rating; configurable | P2 | done (Display → Colour by rating: a red-to-green bar on rated rows, cards and table) |
@@ -130,7 +137,7 @@ Status: **done**, **partial**, **todo**, **drop** (deliberately not rebuilt).
 | KW-14 | Remove keyword from selection | Not in original (only global delete) | Bulk "Remove keywords…" (cheap addition) | P2 | done (right-click → Remove keywords…, any case, one undo step) |
 | KW-15 | Dictionary Cleanup | Merge keywords with common roots; remove keywords with non-printable characters; remove numeric-only keywords (exe dialog "Dictionary Cleanup"; not in manual) | Cleanup wizard with a preview before applying | P2 | done (preview + backup + undo) |
 | KW-16 | Sort keywords A→Z | Button in Properties (screenshot) | Normalise order on save, or a button | P3 | done |
-| KW-17 | Auto keywords on import | Folder names become keywords (b297, ini `import.tag_folders`); keywords also from names (§7.1) | Import option: folder path → keywords (done in IMP-xx); title words optional, with the stop list | P1 | done (folder names always; "keywords from title words" import option, common words left out) |
+| KW-17 | Auto keywords on import | Folder names become keywords (b297, ini `import.tag_folders`); keywords also from names (§7.1) | Import option: folder path → keywords (done in IMP-xx); title words optional, with the stop list | P1 | done ("keywords from title words" import option, common words left out; folder names as keywords became an import option, off by default, in phase 2 KEY-09) |
 
 ### 2.4 Macros (saved searches and shortcuts)
 
@@ -293,7 +300,7 @@ Status: **done**, **partial**, **todo**, **drop** (deliberately not rebuilt).
 | MISC-04 | Diagnostic log with categories, View Log | §8.1.18; ini `[syslog]` (control, hotkeys, sendkeys, processes, sockets, files, netsync, browsers, startup, http, gui) | `tracing` to a rolling file in AppData; level setting; "Open log" | P2 | todo |
 | MISC-05 | HTML help manual | Chapters 1–13 | Short in-app help plus `?` shortcut overlay | P3 | todo |
 | MISC-06 | Privacy guarantee | No telemetry; network only for check/fetch/connectivity/version/sync (§1.1) | Keep and document; no analytics, no remote calls except user-triggered or scheduled checks | P1 | done (so far) |
-| MISC-07 | Large collections | 60k bookmarks, fast load/search/sort (b278) | Benchmark target: 100k rows, search under 30 ms, startup under 1 s | P1 | done (13k: search ≤50 ms, virtual list) |
+| MISC-07 | Large collections | 60k bookmarks, fast load/search/sort (b278) | Benchmark target: 100k rows, search under 30 ms, startup under 1 s | P1 | done (13k: search ≤50 ms, virtual list; 13k and 42k measured in phase 2 SYS-22) |
 | MISC-08 | Native host input validation | n/a | Host accepts only known message types, http(s), size-capped fields | P1 | done |
 
 ---
@@ -325,6 +332,8 @@ Status: **done**, **partial**, **todo**, **drop** (deliberately not rebuilt).
     reviewed later. This is the inbox workflow.
 11. **Folder names become keywords on import** (b297), and are *not* filtered by the stop list.
     "sea eng" finds a "search engines" folder.
+    Phase 2 imports folders as folders, and folder names are searchable without becoming
+    keywords (FIND-07); adding them as keywords is an import option (KEY-09).
 12. **"Changed" is sticky until visited:** a changed page is not rechecked (unless that option is
     set), and Mark Visited/opening clears it.
 13. **Redirect repair only on permanent redirects.**
@@ -337,7 +346,8 @@ Status: **done**, **partial**, **todo**, **drop** (deliberately not rebuilt).
     privacy.
 19. **Undo with named actions** ("Undo Delete Powermarks").
 20. **Esc clears the search; the list always shows everything when the search is empty.**
-    The current rebuild shows the newest 500 when empty. Default sort for the empty search is Q7.
+    Done: the list shows every result, with no cap. Since phase 2 an empty search shows the
+    selected folder in its stored order (VIEW-01); a search covers every folder.
 
 ---
 
@@ -349,6 +359,9 @@ Status: **done**, **partial**, **todo**, **drop** (deliberately not rebuilt).
 - **Data point for Q8:** every imported bookmark has the `Weekly` schedule; ~250 of 13,057 were ever checked.
 
 ## 5. Open questions
+
+Answered since: Q1, Q5 and Q11 in section 4; Q3 by Settings > Duplicates (each URL rule has a
+switch); Q7 by the folder tree's stored order (phase 2).
 
 1. **Keyword vs everywhere search (SRCH-02).** Make strict keyword-only the default (original), or
    keep "matches anywhere" as the default with keyword-only as a mode? A third option: rank
