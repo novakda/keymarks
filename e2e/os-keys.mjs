@@ -62,7 +62,7 @@ async function arrives(chord) {
 }
 
 // Tree keys (FLD-10, FLD-15): the keypad keys and Space must get past WebView2's accelerators too.
-for (const chord of ['ctrl+shift+n', 'f2', 'ctrl+m', 'ctrl+z', 'ctrl+shift+f', 'ctrl+shift+l', 'del', 'ctrl+n', 'space', 'multiply', 'add', 'subtract']) await arrives(chord);
+for (const chord of ['ctrl+shift+n', 'f2', 'ctrl+m', 'ctrl+z', 'ctrl+shift+f', 'ctrl+shift+l', 'del', 'ctrl+n', 'space', 'multiply', 'add', 'subtract', 'backspace', 'f5']) await arrives(chord);
 await page.evaluate(() => { window.__keys = []; });
 press('f1');
 await sleep(500);

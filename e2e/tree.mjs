@@ -101,6 +101,19 @@ function fakeTauri() {
       for (let grew = true; grew;) { grew = false; for (const f of folders) if (sub.has(f.parent_id) && !sub.has(f.id)) { sub.add(f.id); grew = true; } }
       return [sub.size, items.filter((b) => sub.has(b.folder_id)).length];
     },
+    // FLD-17: no item in or below, never the root or the New Item Folder (or what holds it).
+    empty_folders: () => {
+      const kept = new Set([1]);
+      for (const f of folders) if (f.new_items || items.some((b) => b.folder_id === f.id)) for (let x = f; x; x = folders.find((y) => y.id === x.parent_id)) kept.add(x.id);
+      const depth = (f) => (f.parent_id ? 1 + depth(folders.find((y) => y.id === f.parent_id)) : 0);
+      return folders.filter((f) => !kept.has(f.id)).sort((a, b) => depth(a) - depth(b)).map((f) => f.id);
+    },
+    delete_empty_folders: () => {
+      const gone = new Set(handlers.empty_folders());
+      snap('Delete empty folders');
+      folders.splice(0, folders.length, ...folders.filter((f) => !gone.has(f.id)));
+      return gone.size;
+    },
     delete_folders: ({ ids }) => {
       snap('Delete');
       const sub = new Set(ids);
@@ -870,10 +883,112 @@ check('Save sends every switch as url_rules', JSON.stringify(saved) === '{"proto
   check('Enter in the tree goes to the folder\'s list', await page.evaluate(() => document.activeElement.id === 'list'));
 }
 
+// ---- FLD-12 Backspace, VIEW-04 F5, FLD-09 restore, FLD-17 Delete Empty Folders, FIND-13 Find similar ----
+{
+  await page.reload();
+  await idle();
+  const sel = () => page.textContent('#tree li[aria-selected=true] .name');
+  await item('Work').click();
+  await idle();
+  await page.focus('#tree');
+  await page.keyboard.press('Backspace');
+  await idle();
+  check('FLD-12: Backspace in the tree selects the parent folder', (await sel()) === 'Bookmarks' && (await titles()).join() === 'Root page', await sel());
+  await page.keyboard.press('Backspace');
+  check('FLD-12: Backspace on the top folder does nothing', (await sel()) === 'Bookmarks' && !/rror/.test(await status()));
+  await item('Work').click();
+  await idle();
+  await page.focus('#tree');
+  await page.keyboard.press('F2');
+  await page.keyboard.press('Backspace');
+  check('FLD-12: Backspace while renaming edits the text and keeps the folder', (await sel()) === 'Work' && (await page.isVisible('#tree li.naming input')) && (await page.inputValue('#tree li.naming input')) === '');
+  await page.keyboard.press('Escape');
+  await page.focus('#q');
+  await page.keyboard.press('Backspace');
+  check('FLD-12: Backspace in the search box does not move the tree', (await sel()) === 'Work');
+
+  // VIEW-04
+  await page.fill('#q', 'wiki');
+  await idle();
+  const searches = (await calls('search_ids')).length;
+  await page.keyboard.press('F5');
+  await idle();
+  const after = await calls('search_ids');
+  check('VIEW-04: F5 runs the current query again (and keeps it)', after.length === searches + 1 && after.at(-1).query === 'wiki' && (await page.inputValue('#q')) === 'wiki' && /Refreshed/.test(await status()), `${after.length - searches} ${await status()}`);
+  await page.fill('#q', '');
+  await idle();
+
+  // FIND-13
+  await page.evaluate(() => window.__addItem(2, 'Shop', 'https://www.shop.example/a/b?c=1'));
+  await item('Home').click();
+  await idle();
+  await item('Work').click();
+  await idle();
+  const row = page.locator('#list li.vrow', { hasText: 'Shop' });
+  await row.click({ button: 'right' });
+  await page.click('#bctx [data-act=similar]');
+  await idle();
+  const sim = (await calls('search_ids')).at(-1);
+  check('FIND-13: Find similar searches the site (no www) in the URL field, everywhere', (await page.inputValue('#q')) === 'shop.example'
+    && sim.query === 'shop.example' && sim.opts.mode === 'exact' && JSON.stringify(sim.opts.fields) === '["url"]' && sim.opts.in_folder === false, JSON.stringify(sim));
+  check('FIND-13: the options box shows Exact text', (await page.inputValue('#mode')) === 'exact');
+  await page.fill('#q', '');
+  await page.selectOption('#mode', 'all');
+  await idle();
+
+  // FLD-09: the folder and the item come back after a restart (reload keeps localStorage).
+  await item('Work').click();
+  await idle();
+  await page.locator('#list li.vrow', { hasText: 'Tracker' }).click();
+  await idle();
+  check('FLD-09: choosing an item keeps it with the folder', (await page.evaluate(() => [localStorage.getItem('folder'), localStorage.getItem('item')])).join() === '2,13');
+  await page.reload();
+  await idle();
+  check('FLD-09: on start the last folder is selected', (await sel()) === 'Work');
+  check('FLD-09: on start the last item is selected', (await page.textContent('#list li.sel .title')) === 'Tracker', await page.textContent('#list li.sel .title').catch(() => '(none)'));
+  await page.evaluate(() => { localStorage.setItem('folder', '99'); localStorage.setItem('item', '13'); });
+  await page.reload();
+  await idle();
+  check('FLD-09: a deleted folder falls back to the top folder, the item is dropped', (await sel()) === 'Bookmarks' && (await page.textContent('#list li.sel .title')) === 'Root page', await sel());
+  await page.evaluate(() => { localStorage.setItem('folder', '2'); localStorage.setItem('item', '9999'); });
+  await page.reload();
+  await idle();
+  check('FLD-09: a deleted item leaves the folder\'s first item selected', (await sel()) === 'Work' && !!(await page.$('#list li.sel')));
+
+  // FLD-17: Home > Garden, Hobbies and Work > Clients > Contracts hold nothing.
+  await page.evaluate(() => { window.__addFolder(3, 'Contracts'); window.__addFolder(4, 'Garden'); window.__addFolder(1, 'Hobbies'); });
+  await page.waitForFunction(() => [...document.querySelectorAll('#tree li .name')].some((e) => e.textContent === 'Hobbies'), null, { timeout: 4000 });
+  await page.click('#more summary');
+  await page.click('#tree-deleteempty');
+  await page.waitForSelector('#empty-dlg[open]');
+  const listed = await page.$$eval('#empty-list li', (els) => els.map((e) => e.textContent));
+  check('FLD-17: the preview lists every empty folder with its path, empty chains included', JSON.stringify(listed) === '["Home","Hobbies","Home › Garden","Work › Clients › Contracts"]', JSON.stringify(listed));
+  await page.click('#empty-dlg button[value=cancel]');
+  check('FLD-17: Cancel deletes nothing', !(await calls('delete_empty_folders')).length && (await tree()).includes('Home'));
+  await page.click('#more summary');
+  await page.click('#tree-deleteempty');
+  await page.waitForSelector('#empty-dlg[open]');
+  await page.click('#empty-dlg button[value=delete]');
+  await idle();
+  check('FLD-17: Delete removes them in one store call, and the tree shows the rest', (await calls('delete_empty_folders')).length === 1 && JSON.stringify(await tree()) === '["Bookmarks","Work"]' && /Deleted 4 empty folders/.test(await status()), `${JSON.stringify(await tree())} ${await status()}`);
+  await page.keyboard.press('Control+z');
+  await idle();
+  check('FLD-17: Ctrl+Z brings them all back in one step', (await tree()).includes('Home') && (await tree()).includes('Hobbies'), JSON.stringify(await tree()));
+  await page.click('#more summary');
+  await page.click('#tree-deleteempty');
+  await page.waitForSelector('#empty-dlg[open]');
+  await page.click('#empty-dlg button[value=delete]');
+  await idle();
+  await page.click('#more summary');
+  await page.click('#tree-deleteempty');
+  await idle();
+  check('FLD-17: with none left it says so and opens no dialog', /No empty folders/.test(await status()) && !(await page.isVisible('#empty-dlg')), await status());
+}
+
 // F1 list (SYS-09, Q18): every folder key that works now is listed.
 {
   const keys = await page.$$eval('#keys-dlg td:first-child', (els) => els.map((e) => e.textContent));
-  const want = ['Ctrl+Shift+N', 'F2 or Space / Del', 'Letters', 'Num + / Num − / Num *', '↑ ↓ ← → Home End', 'Ctrl+M', 'Ctrl+X', 'Ctrl+V', 'F10', 'Ctrl+Shift+F', 'Ctrl+Shift+L', 'Ctrl+D', 'Ctrl+L'];
+  const want = ['Ctrl+Shift+N', 'F2 or Space / Del', 'Letters', 'Num + / Num − / Num *', '↑ ↓ ← → Home End', 'Ctrl+M', 'Ctrl+X', 'Ctrl+V', 'F10', 'Ctrl+Shift+F', 'Ctrl+Shift+L', 'Ctrl+D', 'Ctrl+L', 'Backspace', 'F5', 'Menu'];
   const missing = want.filter((k) => !keys.includes(k));
   check('the F1 list names every built folder key', !missing.length, `missing ${missing.join(', ')}`);
 }

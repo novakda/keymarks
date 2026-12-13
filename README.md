@@ -54,8 +54,12 @@ So this project is two things:
   place, **Move to folder** or drag and drop, and **Sort folder** by title, URL, last visit
   or date added. Every change is one undo step. Expand all, Collapse all and Collapse
   others are in the folder and ⋯ menus. The tree works from the keyboard as Explorer's does:
-  arrows, Home/End, type a name's first letters to jump, F2 or Space to rename in place,
-  keypad * + − to expand everything below, expand and collapse.
+  arrows, Home/End, Backspace for the parent folder, type a name's first letters to jump,
+  F2 or Space to rename in place, keypad * + − to expand everything below, expand and
+  collapse. **Delete empty folders…** (⋯ menu) previews the folders with nothing in or below
+  them, then deletes them in one undo step; the top folder, the New Item Folder and folders
+  with a note stay. F5 runs the current search again, and Keymarks reopens on the folder
+  and bookmark you left.
 - **Multi-folder selection and Explorer-style Cut/Paste.** Select several folders at once
   (Ctrl/Shift click), cut them with Ctrl+X and paste with Ctrl+V; cut items are dimmed
   and nothing moves until you paste, and Esc cancels. Deleting a folder deletes its subtree, and the confirmation shows the
@@ -107,7 +111,7 @@ So this project is two things:
 - **Search knows the folders.** Folder names count as words (`sea eng` finds what sits in
   "Search engines"); the Folder field and column show the path. Search everywhere or only
   in the selected folder and below (Ctrl+Shift+F); Show in folder (Ctrl+Shift+L) finds a
-  result in the tree.
+  result in the tree; Find similar (bookmark menu) searches a link's site in the URL field.
 - **Lossless Powermarks import, and export back.** It reads `pm35.htm` byte for byte and
   repairs text the original had stored double- or triple-encoded, even when one field mixes
   encodings. It can write a `pm35.htm` the original program can open again, or a bookmarks

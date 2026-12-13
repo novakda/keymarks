@@ -99,6 +99,7 @@
   .drop-after { box-shadow: inset 0 -2px var(--accent) !important; }
   #drag-ghost { position: fixed; z-index: 20; pointer-events: none; padding: 2px 8px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 12px; white-space: nowrap; }
   #tree li.naming input { flex: 1; min-width: 0; font: inherit; padding: 0 4px; }
+  #empty-list { max-height: 40vh; overflow: auto; margin: 4px 0 8px; padding-left: 18px; list-style: disc; }
   #mv-list { list-style: none; margin: 0; padding: 4px 0; overflow: auto; max-height: 50vh; border-top: 1px solid var(--line); }
   #mv-list li { padding: 3px 16px; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #mv-list li[aria-selected=true] { background: var(--sel); }
@@ -270,6 +271,7 @@
       <button id="tree-expandall" type="button" role="menuitem">Expand all folders</button>
       <button id="tree-collapseall" type="button" role="menuitem">Collapse all folders</button>
       <button id="tree-collapseothers" type="button" role="menuitem" title="Collapse every folder not on the way to the selected one">Collapse other folders</button>
+      <button id="tree-deleteempty" type="button" role="menuitem" title="Preview the folders with nothing in them, then delete them in one step">Delete empty folders…</button>
       <button id="track-tree" type="button" role="menuitemcheckbox" aria-checked="false" title="F10">Track the folder tree</button>
       <button id="keys-open" type="button" role="menuitem" title="F1">Keyboard shortcuts</button>
     </div>
@@ -340,6 +342,7 @@
       <tr><td>Ctrl+Shift+N</td><td>New folder inside the selected one (type its name, Enter)</td></tr>
       <tr><td>Ctrl+M</td><td>Move the selected bookmarks (in the list) or folder (in the tree) to a folder</td></tr>
       <tr><td>Drag</td><td>Bookmarks onto a folder to move them; folders onto or between folders; within a folder's list to reorder (when the list isn't sorted)</td></tr>
+      <tr><td>Backspace</td><td>In the folder tree: select the parent folder (nothing on the top folder)</td></tr>
       <tr><td>↑ ↓ ← → Home End</td><td>In the folder tree: move, collapse (or go to the parent), expand (or go to the first subfolder), first, last</td></tr>
       <tr><td>Letters</td><td>In the folder tree: jump to the next folder starting with them (the same letter again cycles)</td></tr>
       <tr><td>Num + / Num − / Num *</td><td>In the folder tree: expand / collapse the selected folder / expand everything below it (on the top folder: everything). Expand all, Collapse all and Collapse others are in the folder menu and the ⋯ menu</td></tr>
@@ -347,6 +350,7 @@
       <tr><td>F2 or Space / Del</td><td>In the folder tree: rename in place (Enter keeps, Esc cancels) / delete the selected folders and everything in them (asks first; Ctrl+Z undoes)</td></tr>
       <tr><td>Enter</td><td>In the folder tree: go to the folder's list</td></tr>
       <tr><td>Ctrl+D</td><td>Duplicates view on / off: bookmarks with the same link, from every folder (Merge or Keep)</td></tr>
+      <tr><td>Menu</td><td>Delete empty folders… (⋯ menu): previews the empty folders, then deletes them in one undo step. Find similar (bookmark menu): searches the site of the selected link in the URL field</td></tr>
       <tr><td>Ctrl+L</td><td>Dead Links view on / off: broken links from every folder (Esc leaves)</td></tr>
       <tr><th colspan="2">Bookmarks</th></tr>
       <tr><td>Enter</td><td>Open</td></tr>
@@ -361,6 +365,7 @@
       <tr><td>Del</td><td>Delete</td></tr>
       <tr><td>Ctrl+Z / Ctrl+Y</td><td>Undo / redo</td></tr>
       <tr><th colspan="2">Pages and links</th></tr>
+      <tr><td>F5</td><td>Refresh: run the current search again</td></tr>
       <tr><td>F7</td><td>Fetch title and description again</td></tr>
       <tr><td>Ctrl+T</td><td>Check the selected links</td></tr>
       <tr><td>F8</td><td>Check all links that have checking on</td></tr>
@@ -383,6 +388,7 @@
   <button role="menuitem" data-act="cut">Cut (Ctrl+X)</button>
   <button role="menuitem" data-act="move">Move to folder… (Ctrl+M)</button>
   <button role="menuitem" data-act="reveal">Show in folder (Ctrl+Shift+L)</button>
+  <button role="menuitem" data-act="similar" title="Search the site of this link in the URL field">Find similar</button>
   <button role="menuitem" data-act="visited">Mark visited</button>
   <hr>
   <button role="menuitem" data-act="check">Check link (Ctrl+T)</button>
@@ -450,6 +456,16 @@
     <div id="report-lists"></div>
     <p class="hint">Double-click a line to show the bookmark. Ctrl+Z undoes the whole import.</p>
     <div class="row"><button value="close">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="empty-dlg" aria-labelledby="empty-title">
+  <form method="dialog">
+    <h2 id="empty-title">Delete empty folders</h2>
+    <p id="empty-sum"></p>
+    <ul id="empty-list"></ul>
+    <p class="hint">A folder is empty when nothing is in it or below it: a folder holding only empty folders goes too. The top folder, the New Item Folder (and the folders above it) and folders with a note stay.</p>
+    <div class="row"><button value="cancel" class="secondary">Cancel</button><button value="delete">Delete</button></div>
   </form>
 </dialog>
 

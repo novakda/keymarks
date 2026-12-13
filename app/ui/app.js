@@ -574,6 +574,7 @@ async function select(i, { ctrlKey = false, metaKey = false, shiftKey = false } 
   cursor = i;
   folderPanel = false;
   revealCursor();
+  if (!(ctrlKey || metaKey || shiftKey)) try { localStorage.setItem('item', String(id)); savePrefs(); } catch {} // FLD-09
   await fetchRows([id]); // the properties panel needs it
   if (!(ctrlKey || metaKey || shiftKey)) track(id);
   render();
@@ -845,6 +846,7 @@ $('bctx').addEventListener('click', async (e) => {
   else if (act === 'fetch') fetchNow(chosen);
   else if (act === 'addkw') openAddKeywords(chosen);
   else if (act === 'rmkw') openAddKeywords(chosen, true);
+  else if (act === 'similar') findSimilar(cache.get(ids[cursor]));
   else if (act === 'visited') markVisited(chosen);
   else if (act === 'schedule') openScheduleDialog(chosen);
   else if (act === 'checking') setCheckEnabled(chosen, e.target.textContent.endsWith('on'));
@@ -1036,6 +1038,17 @@ function showKeys() {
 $('keys-open').onclick = showKeys;
 document.addEventListener('keydown', (e) => {
   if (e.key === 'F1') { e.preventDefault(); showKeys(); }
+  else if (e.key === 'F5' && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); refreshAll(); }
+});
+
+/** Refresh (VIEW-04, F5): the page must not reload; re-read the folders and keywords and run the
+ *  current query again, keeping the selection. */
+const refreshAll = busyAware(async () => {
+  try {
+    await Promise.all([refreshFolders(), refreshDictionary()]);
+    await refresh();
+    say('Refreshed.');
+  } catch (e) { fail('Refresh')(e); }
 });
 showCheckBar({ finished: true, counts: {} });
 
@@ -1426,6 +1439,7 @@ function treeClick(f, e) {
 async function setFolder(id, { load = true } = {}) {
   if (load && !(await confirmDiscard())) return;
   const changed = id !== folder || dupView || deadView;
+  if (id !== folder) try { localStorage.removeItem('item'); } catch {} // FLD-09: the item belonged to the old folder
   if (load) dupView = deadView = false;
   folder = id;
   treeSel.clear();
@@ -1502,6 +1516,8 @@ $('tree').addEventListener('keydown', (e) => {
     else if (f.parent_id) setFolder(f.parent_id);
   } else if (e.key === 'Home' || e.key === 'End') {
     setFolder(shown[e.key === 'Home' ? 0 : shown.length - 1].id);
+  } else if (e.key === 'Backspace') { // up one level (FLD-12); the top folder has none. A rename's input stops its keys first.
+    if (f.parent_id) setFolder(f.parent_id);
   } else if (e.key === 'F2' || (e.key === ' ' && !typing())) {
     renameFolder(f);
   } else if (e.code === 'NumpadMultiply') {
@@ -1788,6 +1804,29 @@ const deleteFolders = busyAware(async (ids) => {
   } catch (e) { fail('Delete folder')(e); }
 });
 
+/** Delete Empty Folders (FLD-17): the store says which folders are empty (nothing in or below
+ *  them, no folder note, never the top folder or the New Item Folder), the dialog previews the
+ *  list, and Delete removes them as one undo step. */
+const deleteEmptyFolders = busyAware(async () => {
+  let empty;
+  try { empty = await invoke('empty_folders'); } catch (e) { fail('Empty folders')(e); return; }
+  if (!empty.length) { say('No empty folders.'); return; }
+  const path = (id) => { const f = folders.find((x) => x.id === id); return f?.parent_id && f.parent_id !== ROOT ? `${path(f.parent_id)} › ${f.name}` : (f?.name ?? ''); };
+  $('empty-sum').textContent = `${plural(empty.length, 'empty folder')} will be deleted. Ctrl+Z brings them all back.`;
+  $('empty-list').replaceChildren(...empty.map((id) => Object.assign(document.createElement('li'), { textContent: path(id) })));
+  const dlg = $('empty-dlg');
+  dlg.returnValue = '';
+  dlg.showModal();
+  if (await new Promise((done) => dlg.addEventListener('close', () => done(dlg.returnValue), { once: true })) !== 'delete') return;
+  try {
+    const n = await invoke('delete_empty_folders');
+    await refreshFolders();
+    await refresh({ keepSelection: false });
+    say(`Deleted ${plural(n, 'empty folder')}. (Ctrl+Z undoes)`);
+  } catch (e) { fail('Delete empty folders')(e); }
+});
+$('tree-deleteempty').onclick = deleteEmptyFolders;
+
 const newNote = busyAware(async (inFolder) => {
   const title = prompt(`New note in “${folderName(inFolder)}” (title):`);
   if (!title?.trim()) return;
@@ -1948,6 +1987,25 @@ async function setSearch(text) {
   if (!(await confirmDiscard())) return;
   q.value = text;
   refresh({ keepSelection: false });
+}
+
+/** Find similar (FIND-13, Compass "Find Similar"): search the bookmark's site, without a
+ *  leading www., in the URL field only. That needs Exact text mode on the URL field, so the
+ *  search options change (and stay, like any option change). */
+async function findSimilar(b) {
+  if (!b || isNote(b)) { say('Find similar needs a bookmark with a link.'); return; }
+  let host = '';
+  try { host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(b.url) ? b.url : `http://${b.url}`).hostname.replace(/^www\./i, ''); } catch {}
+  if (!host) { say('That link has no site to search for.'); return; }
+  if (!(await confirmDiscard())) return;
+  opts = { ...opts, mode: 'exact', fields: ['url'], in_folder: false };
+  saveOpts();
+  applyOptsToUi();
+  renderScope();
+  dupView = deadView = false;
+  q.value = host;
+  await refresh({ keepSelection: false });
+  say(`Bookmarks with “${host}” in the URL (Exact text, URL field). Esc clears.`);
 }
 
 async function addToSearch(keyword) {
@@ -2613,4 +2671,7 @@ addFromClipboard = busyAware(addFromClipboard);
 
 setView(view);
 refreshSaved().catch(fail('Saved items'));
-Promise.all([refreshDictionary(), refreshFolders().catch(fail('Folders'))]).then(() => refresh({ keepSelection: false }));
+// FLD-09: the last folder is restored above (the root if it is gone); the last item is
+// selected if it is still in that folder's list, and quietly dropped if not.
+try { const last = Number(localStorage.getItem('item')); if (last) pendingReveal = last; } catch {}
+Promise.all([refreshDictionary(), refreshFolders().catch(fail('Folders'))]).then(() => refresh({ keepSelection: false })).finally(() => { pendingReveal = null; });

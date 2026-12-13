@@ -111,6 +111,13 @@ impl Store {
         Ok(out)
     }
 
+    /// Give the step just recorded a better name (for a command built from another).
+    pub(crate) fn rename_last_step(&mut self, name: &str) {
+        if let Some(s) = self.history.undo.last_mut() {
+            s.name = name.to_string();
+        }
+    }
+
     fn push(&mut self, step: Step) {
         let h = &mut self.history;
         h.redo.clear();

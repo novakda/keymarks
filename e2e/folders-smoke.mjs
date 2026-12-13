@@ -938,6 +938,112 @@ try {
       jumped && opened && cancelled && renamed && undone && toList,
       `jump ${jumped}, input ${opened}, esc ${cancelled}, renamed ${renamed}, undo ${undone}, list ${toList}`);
   }
+
+  // 42. Up one level (FLD-12): Backspace in the tree selects the parent; nothing on the top folder.
+  {
+    const top = folderRow('Kmzqtc top');
+    const mid = folderRow('Kmzqtc mid');
+    await openFolder(mid.id);
+    await key('Backspace', '#tree');
+    const up = (await treeSelected()) === top.id;
+    await openFolder(ROOT);
+    await key('Backspace', '#tree');
+    const rootStays = (await treeSelected()) === ROOT;
+    await openFolder(mid.id);
+    await page.focus('#tree');
+    await page.keyboard.press('F2');
+    await page.keyboard.press('Backspace');
+    const typing = (await treeSelected()) === mid.id && (await page.isVisible('#tree li.naming input'));
+    await page.keyboard.press('Escape');
+    await idle();
+    check('42 Backspace in the tree selects the parent; not on the top folder; not while renaming',
+      up && rootStays && typing, `up ${up}, root ${rootStays}, typing ${typing}`);
+  }
+
+  // 43. Refresh (VIEW-04): F5 runs the query again without reloading the page.
+  {
+    await openFolder(ROOT);
+    await page.evaluate(() => { window.__f5 = 1; });
+    await search('kmzq');
+    hostSend({ type: 'add', url: 'https://kmzq-e2e-f5.example/', title: 'Kmzq f5 added' });
+    await key('F5', '#q');
+    const found = await page.waitForFunction(() => [...document.querySelectorAll('#list .title, #table td')].some((e) => e.textContent.includes('Kmzq f5 added')), null, { timeout: 6000 }).then(() => true, () => false);
+    const noReload = await page.evaluate(() => window.__f5 === 1);
+    const kept = (await page.inputValue('#q')) === 'kmzq';
+    await search('');
+    check('43 F5 re-runs the query (keeps the text, no page reload)', found && noReload && kept, `found ${found}, no reload ${noReload}, kept ${kept}`);
+  }
+
+  // 44. Find similar (FIND-13): the site, without www., searched in the URL field.
+  {
+    hostSend({ type: 'add', url: 'https://www.kmzq-e2e-similar.example/page', title: 'Kmzq similar A', folder: ROOT });
+    hostSend({ type: 'add', url: 'https://kmzq-e2e-similar.example/other', title: 'Kmzq similar B', folder: ROOT });
+    await openFolder(ROOT);
+    await search('Kmzq similar A');
+    await page.locator('#list li.vrow, #table-body tr.vrow').first().click({ button: 'right' });
+    await page.click('#bctx [data-act=similar]');
+    await idle();
+    const q = await page.inputValue('#q');
+    const urls = (await shown()).ids.map((id) => sql('SELECT url FROM bookmark WHERE id = ?', id)[0].url);
+    const both = urls.length === 2 && urls.every((u) => u.includes('kmzq-e2e-similar.example'));
+    check('44 Find similar searches the site in the URL field (finds the www. and plain bookmarks)', q === 'kmzq-e2e-similar.example' && both, `q ${q}, urls ${urls.join(' ')}`);
+    await page.selectOption('#mode', 'all');
+    await search('');
+  }
+
+  // 45. Delete Empty Folders (FLD-17): preview, one undo step, keeps the root, the New Item Folder and noted folders.
+  {
+    await openFolder(ROOT);
+    await newFolderHere('Kmzqe empty');
+    const empty = folderRow('Kmzqe empty');
+    await newFolderHere('Kmzqe kid'); // inside it: a chain of two empty folders
+    await openFolder(ROOT);
+    const before = sql('SELECT count(*) AS n FROM folder')[0].n;
+    const inbox = inboxRows()[0];
+    await menu('tree-deleteempty');
+    await page.waitForSelector('#empty-dlg[open]');
+    const listed = await page.$$eval('#empty-list li', (els) => els.map((e) => e.textContent));
+    const previewed = listed.includes('Kmzqe empty') && listed.includes('Kmzqe empty › Kmzqe kid') && !listed.includes('Bookmarks') && (!inbox || !listed.includes(inbox.name));
+    await page.click('#empty-dlg button[value=cancel]');
+    const cancelled = sql('SELECT count(*) AS n FROM folder')[0].n === before;
+    await menu('tree-deleteempty');
+    await page.waitForSelector('#empty-dlg[open]');
+    await page.click('#empty-dlg button[value=delete]');
+    await idle();
+    const gone = sql('SELECT count(*) AS n FROM folder WHERE name LIKE ?', 'Kmzqe %')[0].n === 0 && !folderRow('Kmzqe empty');
+    const rootKept = !!sql('SELECT id FROM folder WHERE id = ?', ROOT)[0];
+    const inboxKept = !inbox || !!folderRow(inbox.name);
+    await key('Control+z', '#tree');
+    const back = !!folderRow('Kmzqe empty') && !!folderRow('Kmzqe kid') && sql('SELECT count(*) AS n FROM folder')[0].n === before;
+    check('45 Delete empty folders previews, deletes the empty chain, keeps root and the New Item Folder, one Ctrl+Z restores',
+      previewed && cancelled && gone && rootKept && inboxKept && back, `preview ${previewed} ${JSON.stringify(listed)}, cancel ${cancelled}, gone ${gone}, root ${rootKept}, inbox ${inboxKept}, undo ${back}`);
+  }
+
+  // 46. Restore last folder and item (FLD-09): after a restart the app opens on them; a deleted folder falls back to the top.
+  {
+    const top = folderRow('Kmzqtc top');
+    await openFolder(ROOT);
+    await search('');
+    const rootItem = itemsIn(ROOT).at(-1);
+    await page.evaluate((id) => select(ids.indexOf(id)), rootItem);
+    await idle();
+    await openFolder(top.id);
+    await openFolder(ROOT);
+    await page.evaluate((id) => select(ids.indexOf(id)), rootItem);
+    await idle();
+    log('restarting the app');
+    await restart();
+    const st = await shown();
+    const folderBack = st.folder === ROOT && st.selected.join() === String(rootItem);
+    // A folder that no longer exists: the app opens on the top folder.
+    const gone = folderRow('Kmzqtc top');
+    await openFolder(gone.id);
+    await page.evaluate(async (id) => { await invoke('delete_folders', { ids: [id] }); }, gone.id);
+    await restart();
+    const fallback = (await shown()).folder === ROOT;
+    check('46 on start the app selects the last folder and item; a deleted folder falls back to the top folder',
+      folderBack && fallback, `back ${folderBack} (${JSON.stringify(st.selected)} vs ${rootItem}), fallback ${fallback}`);
+  }
 } catch (e) {
   log(e.stack);
   check('run completed', false, String(e.message).replace(/"[^"]*"/g, '"…"').split('\n')[0]);
