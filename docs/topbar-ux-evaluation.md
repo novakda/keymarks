@@ -46,6 +46,23 @@ F10/Alt for the menu bar).
 7. **Status bar exists** (selection and search messages, bottom of the window) and is fine; it
    could also show count, current folder, and sort.
 
+### Change 1: done
+
+`#display` now has the same `position: relative` wrapper, absolute `.menu` and summary button
+border as `#opts` and `#cols` (shared CSS selectors, so a fifth drop-down is one more id in the
+list). All four open one at a time, and Esc or an outside click closes any open one (Esc returns
+focus to its button). Measured headless, bar height / search box width with Display opened:
+
+| Viewport | Before | After |
+|---|---|---|
+| 1320 wide | 58 -> 104 px bar, search 564 -> 257 px | 58 -> 58 px, search 553 -> 553 px |
+| 1024 wide | 58 -> 104 px bar, search 268 -> 22 px | 58 -> 58 px, search 257 -> 257 px |
+
+(Closed search width drops about 11 px because Display now has the bordered button its neighbours
+have.) Screenshots with Display open: `docs/topbar-ux/wide-display.png` and `narrow-display.png`
+(before), `wide-display-after.png` and `narrow-display-after.png` (after). Checks: `e2e/tree.mjs`
+(headless); `e2e/folders-smoke.mjs` check 47 is written for the real app and not yet run.
+
 ## Compared with Windows desktop conventions
 
 | Convention | Today | Gap |
@@ -62,7 +79,7 @@ F10/Alt for the menu bar).
 
 | # | Change | Effort | Why this order |
 |---|---|---|---|
-| 1 | **Fix Display**: give `#display` the same `position: relative` and absolute `.menu` (and `secondary` summary style) as the other drop-downs; make all drop-downs close each other and on Esc. About 10 lines of CSS and 10 of JS. | S | Removes the reflow Dan noticed and the 22 px search box; nothing else depends on it |
+| 1 | **DONE (#3773)** **Fix Display**: give `#display` the same `position: relative` and absolute `.menu` (and `secondary` summary style) as the other drop-downs; make all drop-downs close each other and on Esc. About 10 lines of CSS and 10 of JS. | S | Removes the reflow Dan noticed and the 22 px search box; nothing else depends on it |
 | 2 | **Tooltips and labels on every toolbar control** (`title` incl. shortcut on undo/redo, star, view toggle, scope); real SVG icons for undo/redo/star/more instead of font glyphs. | S | Cheap, and makes the bar read as a toolbar |
 | 3 | **Menu bar**: File (New bookmark, New folder, Add from clipboard, Import, Export, Backups, Settings, Exit), Edit (Undo, Redo, Cut, Copy, Paste, Delete, Find similar, Delete empty folders), View (Cards/Table, Columns, Display, Refresh F5, Track tree, Expand/Collapse), Tools (Check all, Check links, Duplicates, Dead links), Help (Shortcuts F1). Items show shortcuts right-aligned. One new component, items are the existing button ids, so existing handlers and tests keep working. | M | Biggest "standard app" win; replaces `⋯` and Options/Display as separate drop-downs |
 | 4 | **Menu keyboard model**: Alt or F10 focuses the menu bar, arrows move between and within menus, Esc closes, underlined access keys (`_F`ile). F10 currently toggles tracking (FLD-14): move tracking to a menu item or another key and tell the user. | M | Depends on 3; needs a decision on F10 |

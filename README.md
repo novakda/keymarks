@@ -211,7 +211,7 @@ A few decisions worth noting:
 - **Real-data tests** (optional, `PM35_REAL=…\pm35.htm cargo test -- --ignored`): import,
   round-trip and timing on a real collection, an exact-undo check after a full cleanup, and
   both export formats read back field by field.
-- **End-to-end** (`e2e/`: `pnpm smoke`, 86 checks, and `pnpm folders`, 47): starts the real app with WebView2's
+- **End-to-end** (`e2e/`: `pnpm smoke`, 86 checks, and `pnpm folders`, 48): starts the real app with WebView2's
   debugging port open and drives it with Playwright. It types queries, switches modes,
   sorts, scrolls to the last row, edits, deletes, undoes, checks single-instance, and runs
   a link check against a local test server (it never contacts real sites).

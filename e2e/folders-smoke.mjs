@@ -1019,6 +1019,24 @@ try {
       previewed && cancelled && gone && rootKept && inboxKept && back, `preview ${previewed} ${JSON.stringify(listed)}, cancel ${cancelled}, gone ${gone}, root ${rootKept}, inbox ${inboxKept}, undo ${back}`);
   }
 
+  // 47. Top bar drop-downs (#3773): Display opens over the page (the bar and the search box keep
+  // their size), one drop-down at a time, Esc closes and returns focus. Written, not yet run in the real app.
+  {
+    const bar = () => page.evaluate(() => ({ h: document.querySelector('header').getBoundingClientRect().height, q: document.getElementById('q').getBoundingClientRect().width }));
+    const open = () => page.$$eval('header details[open]', (els) => els.map((e) => e.id));
+    const before = await bar();
+    await page.click('#display summary');
+    const after = await bar();
+    const stable = before.h === after.h && before.q === after.q;
+    await page.click('#opts summary');
+    const one = JSON.stringify(await open()) === '["opts"]';
+    await page.click('#display summary');
+    await page.keyboard.press('Escape');
+    const esc = !(await open()).length && (await page.evaluate(() => document.activeElement === document.querySelector('#display summary')));
+    check('47 Display opens without reflowing the top bar; one drop-down at a time; Esc closes it and returns focus',
+      stable && one && esc, `bar ${JSON.stringify(before)} -> ${JSON.stringify(after)}, one ${one}, esc ${esc}`);
+  }
+
   // 46. Restore last folder and item (FLD-09): after a restart the app opens on them; a deleted folder falls back to the top.
   {
     const top = folderRow('Kmzqtc top');

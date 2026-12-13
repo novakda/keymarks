@@ -24,16 +24,16 @@
   .seg button:first-child { border-radius: 6px 0 0 6px; }
   .seg button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
   .seg button[aria-pressed=true] { background: var(--sel); }
-  #opts, #cols, #more { position: relative; }
+  #opts, #cols, #display, #more { position: relative; }
   #more summary { list-style: none; padding: 7px 14px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; user-select: none; height: 100%; display: flex; align-items: center; font-weight: 700; }
   #more summary::-webkit-details-marker { display: none; }
   #more .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 6; min-width: 170px; padding: 4px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
   #more .menu button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; color: var(--fg); padding: 6px 14px; }
   #more .menu button:hover, #more .menu button:focus-visible { background: var(--sel); outline: none; }
-  #cols summary { list-style: none; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; user-select: none; height: 100%; display: flex; align-items: center; }
-  #cols summary::-webkit-details-marker { display: none; }
-  #cols .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; width: 200px; padding: 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); font-size: 13px; }
-  #cols label { display: block; margin: 4px 0; }
+  #cols summary, #display summary { list-style: none; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; user-select: none; height: 100%; display: flex; align-items: center; }
+  #cols summary::-webkit-details-marker, #display summary::-webkit-details-marker { display: none; }
+  #cols .menu, #display .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; width: 200px; padding: 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); font-size: 13px; }
+  #cols label, #display label { display: block; margin: 4px 0; }
   #cols input { width: auto; margin-right: 6px; vertical-align: -2px; }
 
   /* table view */
@@ -242,7 +242,7 @@
     <div class="menu" id="cols-menu"></div>
   </details>
   <details id="display">
-    <summary class="secondary">Display</summary>
+    <summary>Display</summary>
     <div class="menu">
       <label><input type="checkbox" id="d-rating"> Colour by rating</label>
       <label for="d-dates">Dates</label>

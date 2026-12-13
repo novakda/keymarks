@@ -985,6 +985,39 @@ check('Save sends every switch as url_rules', JSON.stringify(saved) === '{"proto
   check('FLD-17: with none left it says so and opens no dialog', /No empty folders/.test(await status()) && !(await page.isVisible('#empty-dlg')), await status());
 }
 
+// Top bar dropdowns (#3773): Display opens over the page like the others (no reflow, search box
+// keeps its width), one is open at a time, Esc and an outside click close it. TOPBAR_SHOTS=<dir>
+// saves the screenshots and prints the numbers.
+{
+  const bar = () => page.evaluate(() => ({ h: document.querySelector('header').getBoundingClientRect().height, q: document.getElementById('q').getBoundingClientRect().width }));
+  const open = () => page.$$eval('header details[open]', (els) => els.map((e) => e.id));
+  for (const [w, h] of [[1320, 820], [1024, 700]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.mouse.click(w / 2, h - 5);
+    const before = await bar();
+    await page.click('#display summary');
+    const after = await bar();
+    if (process.env.TOPBAR_SHOTS) {
+      process.stdout.write(`${w}: bar ${before.h}->${after.h} px, search ${before.q}->${after.q} px\n`);
+      await page.screenshot({ path: path.join(process.env.TOPBAR_SHOTS, `${w === 1320 ? 'wide' : 'narrow'}-display.png`) });
+    }
+    check(`${w} wide: opening Display leaves the top bar height and the search box width alone`, before.h === after.h && before.q === after.q, `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+    await page.click('#display summary');
+  }
+  await page.setViewportSize({ width: 1320, height: 820 });
+  await page.click('#display summary');
+  await page.click('#opts summary');
+  check('opening one drop-down closes the others', JSON.stringify(await open()) === '["opts"]', JSON.stringify(await open()));
+  await page.click('#more summary');
+  check('only one drop-down is open at a time (Options, then more)', JSON.stringify(await open()) === '["more"]', JSON.stringify(await open()));
+  await page.click('#display summary');
+  await page.keyboard.press('Escape');
+  check('Esc closes the open drop-down and puts focus back on its button', !(await open()).length && (await page.evaluate(() => document.activeElement === document.querySelector('#display summary'))));
+  await page.click('#display summary');
+  await page.mouse.click(660, 700);
+  check('a click outside closes it', !(await open()).length);
+}
+
 // F1 list (SYS-09, Q18): every folder key that works now is listed.
 {
   const keys = await page.$$eval('#keys-dlg td:first-child', (els) => els.map((e) => e.textContent));

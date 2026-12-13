@@ -2388,9 +2388,16 @@ function optsChanged() {
 
 $('mode').addEventListener('change', optsChanged);
 $('opts').addEventListener('change', optsChanged);
+const DROPDOWNS = ['opts', 'cols', 'display', 'more'];
+// One open at a time; an outside click or Esc closes them (Esc returns focus to the button).
+for (const id of DROPDOWNS) $(id).addEventListener('toggle', () => { if ($(id).open) for (const o of DROPDOWNS) if (o !== id) $(o).open = false; });
 document.addEventListener('click', (e) => {
-  for (const id of ['opts', 'cols', 'more']) if (!$(id).contains(e.target)) $(id).open = false;
+  for (const id of DROPDOWNS) if (!$(id).contains(e.target)) $(id).open = false;
   if (e.target.closest('#more .menu button')) $('more').open = false;
+});
+document.addEventListener('keydown', (e) => {
+  const d = e.key === 'Escape' && DROPDOWNS.map($).find((x) => x.open);
+  if (d) { d.open = false; d.querySelector('summary').focus(); }
 });
 applyOptsToUi();
 
