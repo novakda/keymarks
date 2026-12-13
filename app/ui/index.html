@@ -34,7 +34,8 @@
   #cols summary::-webkit-details-marker, #display summary::-webkit-details-marker { display: none; }
   #cols .menu, #display .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; width: 200px; padding: 8px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); font-size: 13px; }
   #cols label, #display label { display: block; margin: 4px 0; }
-  #cols input { width: auto; margin-right: 6px; vertical-align: -2px; }
+  #cols input, #display input[type=checkbox] { width: auto; margin-right: 6px; vertical-align: -2px; }
+  button.icon svg, #more summary svg, .seg svg { display: block; }
 
   /* table view */
   #tablewrap { overflow: auto; border-right: 1px solid var(--line); }
@@ -208,16 +209,16 @@
 </head>
 <body>
 <header>
-  <input id="q" type="search" placeholder="Type keywords…" autofocus aria-label="Search bookmarks" aria-describedby="q-help">
+  <input id="q" type="search" placeholder="Type keywords…" autofocus aria-label="Search bookmarks" title="Search bookmarks as you type (Esc clears)" aria-describedby="q-help">
   <button id="scope" type="button" class="secondary" aria-pressed="false" title="Search everywhere, or only the selected folder and its subfolders (Ctrl+Shift+F)">Everywhere</button>
-  <button id="save-search" type="button" class="secondary icon" title="Save this search" aria-label="Save this search">☆</button>
-  <select id="mode" aria-label="Search mode">
+  <button id="save-search" type="button" class="secondary icon" title="Save this search" aria-label="Save this search"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.6l1.9 4 4.4.5-3.3 3 .9 4.3L8 11.1l-3.9 2.3.9-4.3-3.3-3 4.4-.5z"/></svg></button>
+  <select id="mode" aria-label="Search mode" title="Search mode: all fields, keywords only, or exact text">
     <option value="all">All fields</option>
     <option value="keywords">Keywords only</option>
     <option value="exact">Exact text</option>
   </select>
   <details id="opts">
-    <summary class="secondary" aria-label="Search options">Options</summary>
+    <summary class="secondary" aria-label="Search options" title="Search options: prefix match, exact-text fields, search syntax">Options</summary>
     <div class="menu">
       <label><input type="checkbox" id="opt-partial"> Prefix match (<code>comp</code> finds computer)</label>
       <fieldset id="exact-opts">
@@ -234,15 +235,15 @@
     </div>
   </details>
   <div class="seg" role="group" aria-label="View">
-    <button id="view-cards" type="button" class="secondary" aria-pressed="true">Cards</button>
-    <button id="view-table" type="button" class="secondary" aria-pressed="false">Table</button>
+    <button id="view-cards" type="button" class="secondary" aria-pressed="true" title="Show bookmarks as cards">Cards</button>
+    <button id="view-table" type="button" class="secondary" aria-pressed="false" title="Show bookmarks as a table with columns">Table</button>
   </div>
   <details id="cols" hidden>
-    <summary class="secondary">Columns</summary>
+    <summary class="secondary" title="Choose the table columns">Columns</summary>
     <div class="menu" id="cols-menu"></div>
   </details>
   <details id="display">
-    <summary>Display</summary>
+    <summary title="Display: colour by rating, date format">Display</summary>
     <div class="menu">
       <label><input type="checkbox" id="d-rating"> Colour by rating</label>
       <label for="d-dates">Dates</label>
@@ -254,26 +255,26 @@
     </div>
   </details>
   <div class="seg" role="group" aria-label="History">
-    <button id="undo" type="button" class="secondary" disabled aria-label="Undo">↶</button>
-    <button id="redo" type="button" class="secondary" disabled aria-label="Redo">↷</button>
+    <button id="undo" type="button" class="secondary" disabled aria-label="Undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3L2.5 6.5 6 10M2.5 6.5H10a3.5 3.5 0 010 7H6"/></svg></button>
+    <button id="redo" type="button" class="secondary" disabled aria-label="Redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3l3.5 3.5L10 10M13.5 6.5H6a3.5 3.5 0 000 7h4"/></svg></button>
   </div>
   <details id="more">
-    <summary class="secondary" aria-label="More">⋯</summary>
+    <summary class="secondary" aria-label="More" title="More commands: new, import, export, check links, backups, settings, folders, shortcuts (F1)"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg></summary>
     <div class="menu" role="menu">
-      <button id="new-bookmark" type="button" role="menuitem" title="Insert">New bookmark…</button>
-      <button id="new-folder" type="button" role="menuitem" title="Ctrl+Shift+N">New folder</button>
-      <button id="add-clipboard" type="button" role="menuitem" title="Alt+Insert">Add links from clipboard</button>
-      <button id="import" type="button" role="menuitem">Import…</button>
-      <button id="export-open" type="button" role="menuitem">Export…</button>
-      <button id="check-all" type="button" role="menuitem" title="F8">Check all links…</button>
-      <button id="backups-open" type="button" role="menuitem">Backups…</button>
-      <button id="settings-open" type="button" role="menuitem">Settings…</button>
-      <button id="tree-expandall" type="button" role="menuitem">Expand all folders</button>
-      <button id="tree-collapseall" type="button" role="menuitem">Collapse all folders</button>
+      <button id="new-bookmark" type="button" role="menuitem" title="New bookmark (Insert)">New bookmark…</button>
+      <button id="new-folder" type="button" role="menuitem" title="New folder inside the selected one (Ctrl+Shift+N)">New folder</button>
+      <button id="add-clipboard" type="button" role="menuitem" title="Add the links on the clipboard (Alt+Insert)">Add links from clipboard</button>
+      <button id="import" type="button" role="menuitem" title="Import bookmarks from a browser or file">Import…</button>
+      <button id="export-open" type="button" role="menuitem" title="Export bookmarks to a file">Export…</button>
+      <button id="check-all" type="button" role="menuitem" title="Check all links that have checking on (F8)">Check all links…</button>
+      <button id="backups-open" type="button" role="menuitem" title="Restore or manage backups">Backups…</button>
+      <button id="settings-open" type="button" role="menuitem" title="Settings">Settings…</button>
+      <button id="tree-expandall" type="button" role="menuitem" title="Expand every folder in the tree">Expand all folders</button>
+      <button id="tree-collapseall" type="button" role="menuitem" title="Collapse every folder in the tree">Collapse all folders</button>
       <button id="tree-collapseothers" type="button" role="menuitem" title="Collapse every folder not on the way to the selected one">Collapse other folders</button>
       <button id="tree-deleteempty" type="button" role="menuitem" title="Preview the folders with nothing in them, then delete them in one step">Delete empty folders…</button>
-      <button id="track-tree" type="button" role="menuitemcheckbox" aria-checked="false" title="F10">Track the folder tree</button>
-      <button id="keys-open" type="button" role="menuitem" title="F1">Keyboard shortcuts</button>
+      <button id="track-tree" type="button" role="menuitemcheckbox" aria-checked="false" title="The tree follows the selected bookmark's folder (F10)">Track the folder tree</button>
+      <button id="keys-open" type="button" role="menuitem" title="Keyboard shortcuts (F1)">Keyboard shortcuts</button>
     </div>
   </details>
 </header>

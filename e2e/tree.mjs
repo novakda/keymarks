@@ -1018,6 +1018,47 @@ check('Save sends every switch as url_rules', JSON.stringify(saved) === '{"proto
   check('a click outside closes it', !(await open()).length);
 }
 
+// Top bar (#3773 item 2): checkbox rows are one line, every control has a tooltip and a name, and
+// the shortcuts in the tooltips are the ones the F1 list shows.
+{
+  if (process.env.TOPBAR_SHOTS) {
+    for (const [w, h] of [[1320, 820], [1024, 700]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.mouse.click(w / 2, h - 5);
+      await page.screenshot({ path: path.join(process.env.TOPBAR_SHOTS, `${w}-toolbar-after2.png`), clip: { x: 0, y: 0, width: w, height: 60 } });
+      await page.click('#display summary');
+      await page.screenshot({ path: path.join(process.env.TOPBAR_SHOTS, `${w}-display-after2.png`), clip: { x: 0, y: 0, width: w, height: 240 } });
+      await page.click('#display summary');
+    }
+    await page.setViewportSize({ width: 1320, height: 820 });
+  }
+  for (const m of ['opts', 'cols', 'display']) {
+    if (m === 'cols') { await page.click('#view-table'); }
+    await page.click(`#${m} summary`);
+    const rows = await page.$$eval(`#${m} .menu label:has(input[type=checkbox])`, (ls) => ls.map((l) => {
+      const b = l.querySelector('input').getBoundingClientRect(), r = l.getBoundingClientRect();
+      const range = document.createRange(); range.selectNodeContents(l);
+      const t = [...range.getClientRects()].filter((x) => x.width > 0).pop();
+      return { sameRow: Math.abs((b.top + b.bottom) / 2 - (r.top + r.bottom) / 2) < 6 && b.left < r.left + 20 && t && Math.abs((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2) < 8, b: [b.left, b.top, b.height], r: [r.left, r.top, r.height] };
+    }));
+    check(`#${m} menu: every checkbox sits on one line with its label (${rows.length})`, rows.length > 0 && rows.every((x) => x.sameRow), JSON.stringify(rows.filter((x) => !x.sameRow)));
+    await page.click(`#${m} summary`);
+    if (m === 'cols') await page.click('#view-cards');
+  }
+  await page.evaluate(() => document.getElementById('cols').hidden = false);
+  const ctl = await page.$$eval('header > input, header > button, header > select, header summary, header .seg button, header .menu > button', (els) => els.map((e) => ({
+    id: e.id || e.textContent.trim(), title: e.title, name: e.getAttribute('aria-label') || e.textContent.trim() })));
+  const bad = ctl.filter((c) => !c.title.trim() || !c.name);
+  check(`every top-bar control and ⋯ item has a tooltip and an accessible name (${ctl.length})`, ctl.length >= 20 && !bad.length, JSON.stringify(bad));
+  const iconBtns = await page.$$eval('#save-search, #undo, #redo, #more summary', (els) => els.map((e) => ({ id: e.id || 'more', svg: !!e.querySelector('svg[aria-hidden=true]'), text: e.textContent.trim() })));
+  check('star, undo, redo and more are SVG icons with no glyph text', iconBtns.every((i) => i.svg && !i.text), JSON.stringify(iconBtns));
+  const keysList = await page.$$eval('#keys-dlg td:first-child', (els) => els.map((e) => e.textContent));
+  const quoted = ctl.map((c) => [c.id, (c.title.match(/\(([^()]*(?:Ctrl|Alt|F\d+|Insert)[^()]*)\)\s*$/) || [])[1]]).filter(([, k]) => k);
+  const notInF1 = quoted.filter(([, k]) => !keysList.some((cell) => cell.split(/ or | \/ /).includes(k) || cell === k));
+  check(`tooltip shortcuts match the F1 list (${quoted.map(([i, k]) => `${i}=${k}`).join(', ')})`, quoted.length >= 8 && !notInF1.length, JSON.stringify(notInF1));
+  await page.evaluate(() => document.getElementById('cols').hidden = true);
+}
+
 // F1 list (SYS-09, Q18): every folder key that works now is listed.
 {
   const keys = await page.$$eval('#keys-dlg td:first-child', (els) => els.map((e) => e.textContent));

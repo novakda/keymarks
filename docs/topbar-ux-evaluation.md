@@ -63,6 +63,19 @@ have.) Screenshots with Display open: `docs/topbar-ux/wide-display.png` and `nar
 (before), `wide-display-after.png` and `narrow-display-after.png` (after). Checks: `e2e/tree.mjs`
 (headless); `e2e/folders-smoke.mjs` check 47 is written for the real app and not yet run.
 
+### Change 2: done
+
+Every toolbar control (search box, scope, star, mode, Options, Cards, Table, Columns, Display,
+undo, redo, more, and every item in the `⋯` menu) has a `title`; where a shortcut exists it is
+quoted in parentheses exactly as the F1 list writes it (Ctrl+Shift+F, Ctrl+Z, Ctrl+Y, Insert,
+Ctrl+Shift+N, Alt+Insert, F8, F10, F1). Undo/redo keep the shortcut in the tooltip even when
+disabled. Star, undo, redo and `⋯` are now inline SVG icons (`currentColor`, 16 px, `aria-hidden`)
+with `aria-label` kept. Also fixed: the "Colour by rating" checkbox in Display was stretched to
+full width (global `input { width: 100% }`) and sat alone above its label; it now shares a line
+with it like the Options and Columns checkboxes (checked by bounding box in `e2e/tree.mjs`).
+Screenshots: `docs/topbar-ux/1320-toolbar-after2.png`, `1320-display-after2.png`,
+`1024-toolbar-after2.png`, `1024-display-after2.png`.
+
 ## Compared with Windows desktop conventions
 
 | Convention | Today | Gap |
@@ -80,7 +93,7 @@ have.) Screenshots with Display open: `docs/topbar-ux/wide-display.png` and `nar
 | # | Change | Effort | Why this order |
 |---|---|---|---|
 | 1 | **DONE (#3773)** **Fix Display**: give `#display` the same `position: relative` and absolute `.menu` (and `secondary` summary style) as the other drop-downs; make all drop-downs close each other and on Esc. About 10 lines of CSS and 10 of JS. | S | Removes the reflow Dan noticed and the 22 px search box; nothing else depends on it |
-| 2 | **Tooltips and labels on every toolbar control** (`title` incl. shortcut on undo/redo, star, view toggle, scope); real SVG icons for undo/redo/star/more instead of font glyphs. | S | Cheap, and makes the bar read as a toolbar |
+| 2 | **DONE (#3773)** **Tooltips and labels on every toolbar control** (`title` incl. shortcut on undo/redo, star, view toggle, scope); real SVG icons for undo/redo/star/more instead of font glyphs. | S | Cheap, and makes the bar read as a toolbar |
 | 3 | **Menu bar**: File (New bookmark, New folder, Add from clipboard, Import, Export, Backups, Settings, Exit), Edit (Undo, Redo, Cut, Copy, Paste, Delete, Find similar, Delete empty folders), View (Cards/Table, Columns, Display, Refresh F5, Track tree, Expand/Collapse), Tools (Check all, Check links, Duplicates, Dead links), Help (Shortcuts F1). Items show shortcuts right-aligned. One new component, items are the existing button ids, so existing handlers and tests keep working. | M | Biggest "standard app" win; replaces `⋯` and Options/Display as separate drop-downs |
 | 4 | **Menu keyboard model**: Alt or F10 focuses the menu bar, arrows move between and within menus, Esc closes, underlined access keys (`_F`ile). F10 currently toggles tracking (FLD-14): move tracking to a menu item or another key and tell the user. | M | Depends on 3; needs a decision on F10 |
 | 5 | **Slim the toolbar to what is used constantly**: search box (stretches), scope, Cards/Table, undo/redo, Save search; Options and mode move into a search-options popover on the search box or into View. Add a toolbar row of icons only if wanted (New bookmark, New folder, Delete, Check). | M | After 3, so no command is homeless; this is where the bar stops shrinking at narrow widths |

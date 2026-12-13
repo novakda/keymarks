@@ -904,7 +904,8 @@ placeSplitters();
 function showHistory({ undo, redo }) {
   for (const [id, label, verb] of [['undo', undo, 'Undo'], ['redo', redo, 'Redo']]) {
     $(id).disabled = !label;
-    $(id).title = label ? `${verb}: ${label} (${id === 'undo' ? 'Ctrl+Z' : 'Ctrl+Y'})` : `Nothing to ${verb.toLowerCase()}`;
+    const key = id === 'undo' ? 'Ctrl+Z' : 'Ctrl+Y';
+    $(id).title = label ? `${verb}: ${label} (${key})` : `Nothing to ${verb.toLowerCase()} (${key})`;
   }
 }
 
