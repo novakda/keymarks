@@ -11,9 +11,10 @@ the way you think.
 
 ![Searching "rust": the list and the keyword panel narrow as you type](docs/screenshots/search.png)
 
-> Keymarks is an independent project. It is not affiliated with Kaylon Technologies, and it
-> contains none of Powermarks' code, binaries or documentation. It can import Powermarks
-> 3.5 files, which it reads using a format description recovered for interoperability.
+> Keymarks is an independent project. It is not affiliated with Kaylon Technologies or
+> Softgauge, and it contains none of Powermarks' or Compass's code, binaries or documentation.
+> It can import Powermarks 3.5 files, which it reads using a format description recovered for
+> interoperability, and Compass's own bookmarks file.
 
 ---
 
@@ -27,6 +28,11 @@ in it.
 
 Kaylon Technologies is gone. The program still runs, but it only talks to Internet Explorer,
 Netscape and Opera, and my bookmarks were locked in its own file format.
+
+Keymarks keeps keyword search first and adds a folder tree, modeled on **Compass 2.83**
+(Softgauge, 2001), a folder-tree bookmark manager I also used. A search covers every folder
+unless you narrow it to one. What came from Compass, and how it fits with the keywords, is in
+**[docs/compass-addendum.md](docs/compass-addendum.md)**.
 
 So this project is two things:
 
@@ -86,7 +92,9 @@ So this project is two things:
   runs.
 - **Link checking.** Finds dead, blocked and changed pages, a few requests at a time.
   "Changed" ignores ads, scripts and timestamps. It fixes the URLs of pages that moved
-  permanently, as an undoable step. Checks only run when you ask. The **Dead Links** view
+  permanently, as an undoable step. Checks run when you ask, or on each bookmark's schedule
+  once background checking is on in Settings (it starts off). A running check can be paused.
+  The **Dead Links** view
   (Ctrl+L) lists every bookmark found gone, across folders.
 - **One duplicate-URL rule everywhere.** Adds, the extension and imports all match URLs the
   same way (**Settings > Duplicates** has a switch for each URL rule: protocol, www., trailing slash, case, port). Each import ends with a merge report (added, updated, skipped), and the
@@ -102,7 +110,8 @@ So this project is two things:
   cleanup or restore, and you can restore from inside the app. A database from an older
   version is upgraded automatically, after a backup; older versions can't open it afterwards.
 - **Import from Chrome, Edge and Firefox** (every profile), or any exported bookmarks
-  file. Folders come in as folders (folder names as keywords only if you ask), duplicates
+  file, including Compass's own file (its notes and fetched page details stay apart).
+  Folders come in as folders (folder names as keywords only if you ask), duplicates
   are merged, and each import can be undone.
 - **Export keeps the folders.** Bookmarks HTML (for any browser, or back into Keymarks)
   writes the tree in your order, empty folders, folder notes, notes and descriptions
@@ -153,6 +162,11 @@ trial nags) are explicitly dropped, with the reason.
 **Progress:** all 104 core features done. See the doc for the full
 scoreboard.
 
+That inventory is phase 1, and it keeps Powermarks' no-folders design. Phase 2 did the same
+study for Compass 2.83 and merged the two lists. The merged catalog is private; the
+**[Compass addendum](docs/compass-addendum.md)** lists the phase 2 features Keymarks has
+built, by the IDs the commits use (FLD-12, VIEW-04, FIND-13 and so on).
+
 ### 3. Architecture
 
 ```mermaid
@@ -181,8 +195,8 @@ flowchart LR
 | `app/` | Tauri desktop app: commands, tray, hotkey, backups, UI in `app/ui/` |
 | `host/` | Native-messaging host used by the extension |
 | `extension/` | Manifest V3 extension (Chrome, Edge, Firefox) |
-| `e2e/` | End-to-end test that drives the real app |
-| `docs/` | Format spec and requirements |
+| `e2e/` | End-to-end tests that drive the real app, and headless checks of the UI |
+| `docs/` | Format spec, requirements, Compass addendum, top-bar UX evaluation |
 
 A few decisions worth noting:
 
@@ -211,7 +225,11 @@ A few decisions worth noting:
 - **Real-data tests** (optional, `PM35_REAL=…\pm35.htm cargo test -- --ignored`): import,
   round-trip and timing on a real collection, an exact-undo check after a full cleanup, and
   both export formats read back field by field.
-- **End-to-end** (`e2e/`: `pnpm smoke`, 86 checks, and `pnpm folders`, 48): starts the real app with WebView2's
+- **Headless UI checks** (`e2e/`: `pnpm tree`, 184 checks, any OS with Chrome or Edge): the
+  page's folder tree, list, menus and tooltips against a fake store. One check holds every
+  toolbar tooltip's shortcut to the F1 list. `pnpm perf` times drawing a 42k-bookmark,
+  500-folder collection.
+- **End-to-end** (`e2e/`: `pnpm smoke`, 86 checks, and `pnpm folders`, 55): starts the real app with WebView2's
   debugging port open and drives it with Playwright. It types queries, switches modes,
   sorts, scrolls to the last row, edits, deletes, undoes, checks single-instance, and runs
   a link check against a local test server (it never contacts real sites).
@@ -245,7 +263,7 @@ Build Tools with C++. WebView2 ships with Windows.
 cargo build --release -p keymarks-host       # first: the app bundles the release host
 cargo build --workspace                      # then the app (and a debug host)
 target\debug\keymarks-host.exe --install     # register the host for Chrome, Edge, Firefox
-target\debug\keymarks.exe                    # run; use "Import pm35.htm…" or the extension
+target\debug\keymarks.exe                    # run; ⋯ > Import… > Powermarks database…, or the extension
 ```
 
 To load the extension: open `chrome://extensions` (or `edge://extensions`), turn on
@@ -261,14 +279,16 @@ Data lives in `%APPDATA%\com.pattern158.keymarks\` (`bookmarks.db`, `settings.js
 
 ## Roadmap
 
-Next, from the requirements doc:
+Next:
 
-- **Scheduled link checking** (opt-in), plus pause and resume.
 - **Two-way sync** between PCs, folders included.
+- **The top bar.** A standard menu bar in place of the ⋯ menu is being weighed. See
+  [docs/topbar-ux-evaluation.md](docs/topbar-ux-evaluation.md).
+- **New screenshots.** The ones above predate the folder tree.
 
 ## Licence
 
 [MIT](LICENSE).
 
 *Powermarks is a trademark of Kaylon Technologies. Keymarks is not affiliated with or
-endorsed by Kaylon Technologies.*
+endorsed by Kaylon Technologies or Softgauge.*
