@@ -32,7 +32,7 @@ export const instances = () => (isolated ? Number(ps(`@(${ours}).Count`))
   : execSync('tasklist /FI "IMAGENAME eq keymarks.exe" /NH', { windowsHide: true }).toString().split('keymarks.exe').length - 1);
 
 export function stopApp() {
-  if (isolated) ps(`${ours} | Stop-Process -Force`);
+  if (isolated) ps(`${ours} | Stop-Process -Force; exit 0`); // exit 0: Get-Process finding nothing sets a failing exit code
   else try { execSync('taskkill /IM keymarks.exe /F', { stdio: 'ignore', windowsHide: true }); } catch { /* not running */ }
   for (let i = 0; i < 50; i++) {
     if (!instances()) return;

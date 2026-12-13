@@ -635,16 +635,29 @@ fn delete_folders(db: State<Db>, ids: Vec<i64>) -> Result<(usize, usize), String
     remove_folders(&mut db.lock().unwrap(), &ids)
 }
 
+/// FLD-17: the folders Delete Empty Folders would remove, for its preview.
+#[tauri::command]
+fn empty_folders(db: State<Db>) -> Result<Vec<i64>, String> {
+    db.lock().unwrap().empty_folders().map_err(err)
+}
+
+/// FLD-17: delete them, one undo step. Returns how many went.
+#[tauri::command]
+fn delete_empty_folders(db: State<Db>) -> Result<usize, String> {
+    Ok(db.lock().unwrap().delete_empty_folders().map_err(err)?.unwrap_or(0))
+}
+
 /// What deleting these folders would remove, for the confirm: (folders, bookmarks).
 #[tauri::command]
 fn delete_counts(db: State<Db>, ids: Vec<i64>) -> Result<(usize, usize), String> {
     db.lock().unwrap().delete_counts(&ids, &[]).map_err(err)
 }
 
-/// The tree's expand state, kept per folder (FLD-08).
+/// The tree's expand state, kept per folder (FLD-08); several at once for Expand All and
+/// Collapse Others (FLD-10).
 #[tauri::command]
-fn set_folder_folded(db: State<Db>, id: i64, folded: bool) -> Result<(), String> {
-    db.lock().unwrap().set_folded(id, folded).map(drop).map_err(err)
+fn set_folder_folded(db: State<Db>, ids: Vec<i64>, folded: bool) -> Result<(), String> {
+    db.lock().unwrap().set_folded(&ids, folded).map(drop).map_err(err)
 }
 
 /// A note item (no URL), last in `folder` or right after the selected bookmark `after` (FLD-03). Returns its id.
@@ -1147,6 +1160,8 @@ fn main() {
             sort_folder,
             dead_links,
             delete_folders,
+            empty_folders,
+            delete_empty_folders,
             delete_counts,
             set_new_item_folder,
             move_items,

@@ -313,9 +313,11 @@ impl Store {
             .collect()
     }
 
-    /// Expand (false) or collapse (true) a folder in the tree. False if it doesn't exist.
-    pub fn set_folded(&self, id: i64, folded: bool) -> Result<bool> {
-        Ok(self.conn.execute("UPDATE folder SET folded = ?2 WHERE id = ?1", params![id, folded])? == 1)
+    /// Expand (false) or collapse (true) folders in the tree (FLD-08, FLD-10): one statement
+    /// however many, so Expand All is one write. Returns how many exist.
+    pub fn set_folded(&self, ids: &[i64], folded: bool) -> Result<usize> {
+        let json = serde_json::to_string(ids).expect("ids serialize");
+        self.conn.execute("UPDATE folder SET folded = ?2 WHERE id IN (SELECT value FROM json_each(?1))", params![json, folded])
     }
 
     /// A folder's subfolders and bookmarks in stored order.
@@ -503,6 +505,62 @@ impl Store {
             Ok(())
         })?;
         Ok(Some(counts))
+    }
+
+    /// FLD-17: the folders "Delete Empty Folders" would remove, parents before children, for
+    /// the preview. A folder is empty when nothing in it or below it is worth keeping: no
+    /// bookmark or note item, no folder note, and no New Item Folder. So a folder holding only
+    /// empty folders is itself empty (the whole chain goes), and a protected folder keeps its
+    /// ancestors. The root is never listed.
+    pub fn empty_folders(&self) -> Result<Vec<i64>> {
+        let all = self.folders()?;
+        let mut busy: std::collections::HashSet<i64> = self
+            .conn
+            .prepare("SELECT DISTINCT folder_id FROM bookmark")?
+            .query_map([], |r| r.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        busy.insert(ROOT);
+        busy.extend(all.iter().filter(|f| f.new_items || !f.note.trim().is_empty()).map(|f| f.id));
+        // Keep every ancestor of a busy folder (walk up the parent links once per busy folder).
+        let parent: std::collections::HashMap<i64, Option<i64>> = all.iter().map(|f| (f.id, f.parent_id)).collect();
+        for b in busy.clone() {
+            let mut at = parent.get(&b).copied().flatten();
+            while let Some(p) = at {
+                if !busy.insert(p) {
+                    break;
+                }
+                at = parent.get(&p).copied().flatten();
+            }
+        }
+        // `folders()` lists by parent then position; order by depth so parents come first.
+        let depth = |mut id: i64| {
+            let mut d = 0;
+            while let Some(Some(p)) = parent.get(&id) {
+                id = *p;
+                d += 1;
+            }
+            d
+        };
+        let mut out: Vec<i64> = all.iter().map(|f| f.id).filter(|id| !busy.contains(id)).collect();
+        out.sort_by_key(|&id| depth(id));
+        Ok(out)
+    }
+
+    /// FLD-17: delete the empty folders (see `empty_folders`) as one undo step. Returns how
+    /// many folders went (None: there were none).
+    pub fn delete_empty_folders(&mut self) -> Result<Option<usize>> {
+        let empty = self.empty_folders()?;
+        // The topmost ones only: delete_items takes each subtree, which is all empty too.
+        let set: std::collections::HashSet<i64> = empty.iter().copied().collect();
+        let tops: Vec<i64> = empty.iter().copied().filter(|&id| !self.parent_of(Item::Folder(id)).ok().flatten().is_some_and(|p| set.contains(&p))).collect();
+        if tops.is_empty() {
+            return Ok(None);
+        }
+        let n = empty.len();
+        self.delete_items(&tops, &[])?;
+        // delete_items names the step after the chosen tops; say what the command did.
+        self.rename_last_step(&format!("Delete {n} empty folder{}", if n == 1 { "" } else { "s" }));
+        Ok(Some(n))
     }
 
     /// Move a bookmark (or note) into `folder` at index `at` (None: last), one undo step.
@@ -982,7 +1040,7 @@ mod tests {
         s.move_items(&[f], &[], g, None).unwrap();
         // Changes the history doesn't own survive an undo of a move: a visit, the expand state.
         s.conn.execute("UPDATE bookmark SET visits = 7 WHERE id = ?1", [ids[0]]).unwrap();
-        s.set_folded(f, false).unwrap();
+        s.set_folded(&[f], false).unwrap();
         assert!(s.delete_folder(g).unwrap());
         let end = (names(&s, ROOT), names(&s, f));
 
@@ -1031,14 +1089,30 @@ mod tests {
             let all = s.folders().unwrap();
             assert_eq!(all.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Bookmarks", "A", "P", "C"], "root, then by parent and position");
             assert!(all.iter().all(|f| f.folded), "new folders start collapsed");
-            assert!(s.set_folded(p, false).unwrap());
-            assert!(!s.set_folded(9999, false).unwrap());
+            assert_eq!(s.set_folded(&[p], false).unwrap(), 1);
+            assert_eq!(s.set_folded(&[9999], false).unwrap(), 0);
             let _ = a;
             (p, c)
         };
         let s = Store::open(&db.0).unwrap();
         assert!(!s.folder(p).unwrap().unwrap().folded, "kept across restarts");
         assert!(s.folder(c).unwrap().unwrap().folded);
+    }
+
+    #[test]
+    fn expand_and_collapse_many_in_one_write() {
+        let mut s = Store::open(":memory:").unwrap();
+        let a = s.create_folder(ROOT, "A", None).unwrap().unwrap();
+        let b = s.create_folder(a, "B", None).unwrap().unwrap();
+        let c = s.create_folder(ROOT, "C", None).unwrap().unwrap();
+        let before = s.history_labels();
+        assert_eq!(s.set_folded(&[a, b, c, 9999], false).unwrap(), 3, "missing ids are skipped");
+        assert!(s.folders().unwrap().iter().filter(|f| f.id != ROOT).all(|f| !f.folded), "Expand All");
+        assert_eq!(s.set_folded(&[b, c], true).unwrap(), 2);
+        let folded: Vec<_> = s.folders().unwrap().into_iter().filter(|f| f.folded && f.id != ROOT).map(|f| f.id).collect();
+        assert_eq!(folded, [c, b], "Collapse Others keeps the path (a) open");
+        assert_eq!(s.set_folded(&[], true).unwrap(), 0);
+        assert_eq!(s.history_labels(), before, "view state, not an undo step");
     }
 
     #[test]
@@ -1206,6 +1280,42 @@ mod tests {
 
     fn link(url: &str) -> crate::NewBookmark {
         crate::NewBookmark { url: url.into(), title: url.into(), keywords: "new".into(), description: String::new(), notes: String::new(), added: None }
+    }
+
+    #[test]
+    fn delete_empty_folders_takes_empty_chains_keeps_special_and_undoes() {
+        let mut s = Store::open(":memory:").unwrap();
+        assert_eq!(s.delete_empty_folders().unwrap(), None, "only the root: nothing to do");
+        let full = s.create_folder(ROOT, "Full", None).unwrap().unwrap();
+        s.add_in(full, "https://a.example/", "A", "", "").unwrap();
+        let empty = s.create_folder(ROOT, "Empty", None).unwrap().unwrap();
+        // A chain of empty folders: the parent holds only empty folders, so it goes too.
+        let chain = s.create_folder(ROOT, "Chain", None).unwrap().unwrap();
+        let chain_kid = s.create_folder(chain, "Kid", None).unwrap().unwrap();
+        // An empty folder inside a full one goes; the full one stays.
+        let inner = s.create_folder(full, "Inner", None).unwrap().unwrap();
+        // The New Item Folder is kept, and so are its ancestors.
+        let shell = s.create_folder(ROOT, "Shell", None).unwrap().unwrap();
+        let inbox = s.create_folder(shell, "Inbox", None).unwrap().unwrap();
+        s.set_new_item_folder(inbox).unwrap();
+        // A folder with a note is content.
+        let noted = s.create_folder(ROOT, "Noted", None).unwrap().unwrap();
+        s.set_folder_note(noted, "keep me").unwrap();
+        let mut want = vec![empty, chain, chain_kid, inner];
+        let mut got = s.empty_folders().unwrap();
+        got.sort();
+        want.sort();
+        assert_eq!(got, want);
+        assert_eq!(s.empty_folders().unwrap().iter().position(|&i| i == chain) < s.empty_folders().unwrap().iter().position(|&i| i == chain_kid), true, "parents first");
+        let before = s.folders().unwrap();
+        assert_eq!(s.delete_empty_folders().unwrap(), Some(4));
+        let left: Vec<i64> = s.folders().unwrap().iter().map(|f| f.id).collect();
+        assert_eq!(left.len(), before.len() - 4);
+        assert!(left.contains(&full) && left.contains(&shell) && left.contains(&inbox) && left.contains(&noted) && left.contains(&ROOT));
+        assert_eq!(s.history_labels().0.as_deref(), Some("Delete 4 empty folders"));
+        assert_eq!(s.delete_empty_folders().unwrap(), None, "nothing left to delete");
+        s.undo().unwrap();
+        assert_eq!(s.folders().unwrap(), before, "one undo brings every folder back");
     }
 
     #[test]

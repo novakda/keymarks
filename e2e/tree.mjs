@@ -39,6 +39,8 @@ function fakeTauri() {
   const calls = (window.__calls = []);
   window.__setStatus = (title, st) => { const b = items.find((x) => x.title === title); b.check_status = st; };
   window.__addItem = (folderId, title, url) => items.push(bm(nextId++, folderId, 99, title, url));
+  // A folder made elsewhere (the live refresh picks it up), for the tree-command checks.
+  window.__addFolder = (parent_id, name) => { folders.push({ id: nextId++, parent_id, name, position: 99, folded: true }); window.__version = (window.__version ?? 1) + 1; };
   let nextId = 100;
   // What the browser host does through its own connection: the store's data_version moves.
   // `fresh`: the New Item Folder was deleted, so the add makes a new one.
@@ -86,7 +88,7 @@ function fakeTauri() {
     },
     saved_items: () => [],
     schedule_names: () => [],
-    set_folder_folded: ({ id, folded }) => { folders.find((f) => f.id === id).folded = folded; },
+    set_folder_folded: ({ ids, folded }) => { for (const f of folders) if (ids.includes(f.id)) f.folded = folded; },
     create_folder: ({ parent, name }) => {
       snap(`New folder “${name.trim()}”`);
       const id = nextId++;
@@ -98,6 +100,19 @@ function fakeTauri() {
       const sub = new Set(ids);
       for (let grew = true; grew;) { grew = false; for (const f of folders) if (sub.has(f.parent_id) && !sub.has(f.id)) { sub.add(f.id); grew = true; } }
       return [sub.size, items.filter((b) => sub.has(b.folder_id)).length];
+    },
+    // FLD-17: no item in or below, never the root or the New Item Folder (or what holds it).
+    empty_folders: () => {
+      const kept = new Set([1]);
+      for (const f of folders) if (f.new_items || items.some((b) => b.folder_id === f.id)) for (let x = f; x; x = folders.find((y) => y.id === x.parent_id)) kept.add(x.id);
+      const depth = (f) => (f.parent_id ? 1 + depth(folders.find((y) => y.id === f.parent_id)) : 0);
+      return folders.filter((f) => !kept.has(f.id)).sort((a, b) => depth(a) - depth(b)).map((f) => f.id);
+    },
+    delete_empty_folders: () => {
+      const gone = new Set(handlers.empty_folders());
+      snap('Delete empty folders');
+      folders.splice(0, folders.length, ...folders.filter((f) => !gone.has(f.id)));
+      return gone.size;
     },
     delete_folders: ({ ids }) => {
       snap('Delete');
@@ -219,7 +234,7 @@ check('keywords follow the folder too', (await calls('keywords')).at(-1).opts.fo
 
 await item('Work').locator('.twisty').click();
 check('expanding shows the child folder', JSON.stringify(await tree()) === '["Bookmarks","Work","Clients","Home"]', JSON.stringify(await tree()));
-check('the expand state is saved', JSON.stringify((await calls('set_folder_folded')).at(-1)) === '{"id":2,"folded":false}');
+check('the expand state is saved', JSON.stringify((await calls('set_folder_folded')).at(-1)) === '{"ids":[2],"folded":false}');
 await page.focus('#tree');
 await page.keyboard.press('ArrowLeft');
 check('Left collapses', JSON.stringify(await tree()) === '["Bookmarks","Work","Home"]');
@@ -268,9 +283,12 @@ await idle();
 check('New folder creates it inside the folder and selects it', JSON.stringify((await calls('create_folder')).at(-1)) === '{"parent":2,"name":"Projects"}' && (await page.textContent('#tree li[aria-selected=true] .name')) === 'Projects');
 check('its parent opens to show it', (await tree()).includes('Projects'));
 
-answer('Side projects');
 await page.focus('#tree');
 await page.keyboard.press('F2');
+check('F2 renames in place: the name in an input over the row', (await page.inputValue('#tree li.naming input:focus')) === 'Projects'
+  && await page.isHidden('#tree li[aria-selected=true]'));
+await page.keyboard.type('Side projects');
+await page.keyboard.press('Enter');
 await idle();
 check('F2 renames', (await tree()).includes('Side projects'), JSON.stringify(await tree()));
 
@@ -739,10 +757,318 @@ check('Save sends every switch as url_rules', JSON.stringify(saved) === '{"proto
   check('a New Item Folder the add made shows in the tree', made, `${before} -> ${JSON.stringify(await tree())}`);
 }
 
+// ---- Tree commands (FLD-10) and the tree keyboard (FLD-15) ----
+{
+  await page.reload();
+  await idle();
+  // Bookmarks > Work > Clients > Contracts; Home > Garden; Hobbies. All collapsed.
+  await page.evaluate(() => { window.__addFolder(3, 'Contracts'); window.__addFolder(4, 'Garden'); window.__addFolder(1, 'Hobbies'); });
+  await page.waitForFunction(() => [...document.querySelectorAll('#tree li .name')].some((e) => e.textContent === 'Hobbies'), null, { timeout: 4000 });
+  await item('Bookmarks').click();
+  await idle();
+  const shown = async () => JSON.stringify(await tree());
+  const writes = async () => (await calls('set_folder_folded')).length;
+  const sel = () => page.textContent('#tree li[aria-selected=true] .name');
+  const more = async (id) => { await page.click('#more summary'); await page.click(`#${id}`); await idle(); };
+
+  let n = await writes();
+  await item('Bookmarks').click({ button: 'right' });
+  await page.click('#fctx [data-act=expandall]');
+  await idle();
+  check('folder menu Expand all opens every folder', await shown() === '["Bookmarks","Work","Clients","Contracts","Home","Garden","Hobbies"]', await shown());
+  check('Expand all is one store write', (await writes()) === n + 1 && (await calls('set_folder_folded')).at(-1).ids.length >= 3, JSON.stringify((await calls('set_folder_folded')).slice(n)));
+
+  n = await writes();
+  await more('tree-collapseall');
+  check('⋯ menu Collapse all folds everything to the top level', await shown() === '["Bookmarks","Work","Home","Hobbies"]', await shown());
+  check('Collapse all is one store write', (await writes()) === n + 1);
+
+  await more('tree-expandall');
+  await item('Contracts').click();
+  await idle();
+  n = await writes();
+  await item('Contracts').click({ button: 'right' });
+  await page.click('#fctx [data-act=collapseothers]');
+  await idle();
+  check('Collapse others keeps the path to the selected folder open and folds the rest', await shown() === '["Bookmarks","Work","Clients","Contracts","Home","Hobbies"]'
+    && (await sel()) === 'Contracts', await shown());
+  const others = (await calls('set_folder_folded')).at(-1);
+  check('Collapse others is one store write, of only the folders off the path', (await writes()) === n + 1
+    && others.folded && others.ids.includes(4) && !others.ids.some((id) => [1, 2, 3].includes(id)), JSON.stringify(others));
+
+  await more('tree-collapseall');
+  check('Collapse all with a hidden selection selects the folder now shown in its place', (await sel()) === 'Work' && (await titles()).includes('Wiki'), await sel());
+  check('menu items keep the tree focusable and one folder selected', (await page.$$('#tree li[aria-selected=true]')).length === 1);
+
+  // Keypad: * opens everything below the selected folder, + and - open and close it.
+  await page.focus('#tree');
+  await page.keyboard.press('NumpadMultiply');
+  check('Num * expands everything below the selected folder only', await shown() === '["Bookmarks","Work","Clients","Contracts","Home","Hobbies"]', await shown());
+  await page.keyboard.press('NumpadSubtract');
+  check('Num - collapses the selected folder (aria-expanded false)', await shown() === '["Bookmarks","Work","Home","Hobbies"]'
+    && (await item('Work').getAttribute('aria-expanded')) === 'false', await shown());
+  await page.keyboard.press('NumpadAdd');
+  check('Num + expands it again (aria-expanded true)', (await shown()).includes('Clients') && (await item('Work').getAttribute('aria-expanded')) === 'true', await shown());
+  await page.keyboard.press('Home');
+  await idle();
+  check('Home selects the top folder', (await sel()) === 'Bookmarks');
+  await page.keyboard.press('NumpadMultiply');
+  check('Num * on the top folder expands the whole tree', await shown() === '["Bookmarks","Work","Clients","Contracts","Home","Garden","Hobbies"]', await shown());
+  await page.keyboard.press('End');
+  await idle();
+  check('End selects the last shown folder', (await sel()) === 'Hobbies');
+  await page.keyboard.press('ArrowUp');
+  await idle();
+  check('Up moves the selection and the list follows', (await sel()) === 'Garden');
+  await page.keyboard.press('ArrowLeft');
+  await idle();
+  check('Left on a folder with nothing open goes to its parent', (await sel()) === 'Home');
+  await page.keyboard.press('ArrowDown');
+  await idle();
+  check('Down moves down', (await sel()) === 'Garden');
+
+  // Type-ahead.
+  await page.keyboard.press('Home');
+  await page.waitForTimeout(1100);
+  await page.keyboard.press('h');
+  await idle();
+  check('a letter jumps to the next folder starting with it', (await sel()) === 'Home', await sel());
+  await page.keyboard.press('h');
+  await idle();
+  check('the same letter again cycles to the next one', (await sel()) === 'Hobbies', await sel());
+  await page.keyboard.press('h');
+  await idle();
+  check('and wraps around', (await sel()) === 'Home', await sel());
+  await page.waitForTimeout(1100);
+  await page.keyboard.type('co');
+  await idle();
+  check('typed letters match the start of a name (co → Contracts, past Clients)', (await sel()) === 'Contracts', await sel());
+  check('type-ahead keeps the tree focused', await page.evaluate(() => document.activeElement.id === 'tree'));
+
+  // Space renames in place (once typing has paused); Esc cancels; Enter keeps, one undo step.
+  await page.keyboard.press('Space');
+  check('Space mid-type is part of the name, not a rename', !(await page.isVisible('#tree li.naming')));
+  await page.waitForTimeout(1100);
+  await item('Home').click();
+  await idle();
+  await page.focus('#tree');
+  const renames = (await calls('rename_folder')).length;
+  await page.keyboard.press('F2');
+  await page.keyboard.type('Nope');
+  await page.keyboard.press('Escape');
+  check('Esc cancels the rename: no store call, the name and focus come back', (await calls('rename_folder')).length === renames
+    && (await shown()).includes('"Home"') && await page.evaluate(() => document.activeElement.id === 'tree') && await page.isVisible('#tree li[aria-selected=true]'));
+  await page.keyboard.press('Space');
+  check('Space renames in place', (await page.inputValue('#tree li.naming input:focus')) === 'Home');
+  await page.keyboard.type('House');
+  await page.keyboard.press('Enter');
+  await idle();
+  check('Enter keeps the new name, one store call', (await calls('rename_folder')).length === renames + 1 && (await shown()).includes('"House"')
+    && /^Renamed to “House”/.test(await status()), await status());
+  await page.keyboard.press('Control+z');
+  await idle();
+  check('Ctrl+Z undoes the rename in one step', (await shown()).includes('"Home"') && !(await shown()).includes('House'), await shown());
+  await page.focus('#tree');
+  await item('Bookmarks').click();
+  await idle();
+  await page.focus('#tree');
+  await page.keyboard.press('F2');
+  check('the top folder is not renamed', !(await page.isVisible('#tree li.naming')) && /can’t be renamed/.test(await status()), await status());
+
+  // Keys that were there before still work from the tree.
+  await page.keyboard.press('Control+Shift+N');
+  check('Ctrl+Shift+N still names a new folder in place (not a type-ahead n)', await page.isVisible('#tree li.naming input:focus') && (await page.inputValue('#tree li.naming input')) === 'New folder');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  check('Enter in the tree goes to the folder\'s list', await page.evaluate(() => document.activeElement.id === 'list'));
+  // Table view shows #tablewrap, not #list (real-app check 41 caught Enter doing nothing there).
+  await page.click('#view-table');
+  await page.focus('#tree');
+  await page.keyboard.press('Enter');
+  check('Enter in the tree goes to the table in table view', await page.evaluate(() => document.activeElement.id === 'tablewrap'));
+  await page.click('#view-cards');
+}
+
+// ---- FLD-12 Backspace, VIEW-04 F5, FLD-09 restore, FLD-17 Delete Empty Folders, FIND-13 Find similar ----
+{
+  await page.reload();
+  await idle();
+  const sel = () => page.textContent('#tree li[aria-selected=true] .name');
+  await item('Work').click();
+  await idle();
+  await page.focus('#tree');
+  await page.keyboard.press('Backspace');
+  await idle();
+  check('FLD-12: Backspace in the tree selects the parent folder', (await sel()) === 'Bookmarks' && (await titles()).join() === 'Root page', await sel());
+  await page.keyboard.press('Backspace');
+  check('FLD-12: Backspace on the top folder does nothing', (await sel()) === 'Bookmarks' && !/rror/.test(await status()));
+  await item('Work').click();
+  await idle();
+  await page.focus('#tree');
+  await page.keyboard.press('F2');
+  await page.keyboard.press('Backspace');
+  check('FLD-12: Backspace while renaming edits the text and keeps the folder', (await sel()) === 'Work' && (await page.isVisible('#tree li.naming input')) && (await page.inputValue('#tree li.naming input')) === '');
+  await page.keyboard.press('Escape');
+  await page.focus('#q');
+  await page.keyboard.press('Backspace');
+  check('FLD-12: Backspace in the search box does not move the tree', (await sel()) === 'Work');
+
+  // VIEW-04
+  await page.fill('#q', 'wiki');
+  await idle();
+  const searches = (await calls('search_ids')).length;
+  await page.keyboard.press('F5');
+  await idle();
+  const after = await calls('search_ids');
+  check('VIEW-04: F5 runs the current query again (and keeps it)', after.length === searches + 1 && after.at(-1).query === 'wiki' && (await page.inputValue('#q')) === 'wiki' && /Refreshed/.test(await status()), `${after.length - searches} ${await status()}`);
+  await page.fill('#q', '');
+  await idle();
+
+  // FIND-13
+  await page.evaluate(() => window.__addItem(2, 'Shop', 'https://www.shop.example/a/b?c=1'));
+  await item('Home').click();
+  await idle();
+  await item('Work').click();
+  await idle();
+  const row = page.locator('#list li.vrow', { hasText: 'Shop' });
+  await row.click({ button: 'right' });
+  await page.click('#bctx [data-act=similar]');
+  await idle();
+  const sim = (await calls('search_ids')).at(-1);
+  check('FIND-13: Find similar searches the site (no www) in the URL field, everywhere', (await page.inputValue('#q')) === 'shop.example'
+    && sim.query === 'shop.example' && sim.opts.mode === 'exact' && JSON.stringify(sim.opts.fields) === '["url"]' && sim.opts.in_folder === false, JSON.stringify(sim));
+  check('FIND-13: the options box shows Exact text', (await page.inputValue('#mode')) === 'exact');
+  await page.fill('#q', '');
+  await page.selectOption('#mode', 'all');
+  await idle();
+
+  // FLD-09: the folder and the item come back after a restart (reload keeps localStorage).
+  await item('Work').click();
+  await idle();
+  await page.locator('#list li.vrow', { hasText: 'Tracker' }).click();
+  await idle();
+  check('FLD-09: choosing an item keeps it with the folder', (await page.evaluate(() => [localStorage.getItem('folder'), localStorage.getItem('item')])).join() === '2,13');
+  await page.reload();
+  await idle();
+  check('FLD-09: on start the last folder is selected', (await sel()) === 'Work');
+  check('FLD-09: on start the last item is selected', (await page.textContent('#list li.sel .title')) === 'Tracker', await page.textContent('#list li.sel .title').catch(() => '(none)'));
+  await page.evaluate(() => { localStorage.setItem('folder', '99'); localStorage.setItem('item', '13'); });
+  await page.reload();
+  await idle();
+  check('FLD-09: a deleted folder falls back to the top folder, the item is dropped', (await sel()) === 'Bookmarks' && (await page.textContent('#list li.sel .title')) === 'Root page', await sel());
+  await page.evaluate(() => { localStorage.setItem('folder', '2'); localStorage.setItem('item', '9999'); });
+  await page.reload();
+  await idle();
+  check('FLD-09: a deleted item leaves the folder\'s first item selected', (await sel()) === 'Work' && !!(await page.$('#list li.sel')));
+
+  // FLD-17: Home > Garden, Hobbies and Work > Clients > Contracts hold nothing.
+  await page.evaluate(() => { window.__addFolder(3, 'Contracts'); window.__addFolder(4, 'Garden'); window.__addFolder(1, 'Hobbies'); });
+  await page.waitForFunction(() => [...document.querySelectorAll('#tree li .name')].some((e) => e.textContent === 'Hobbies'), null, { timeout: 4000 });
+  await page.click('#more summary');
+  await page.click('#tree-deleteempty');
+  await page.waitForSelector('#empty-dlg[open]');
+  const listed = await page.$$eval('#empty-list li', (els) => els.map((e) => e.textContent));
+  check('FLD-17: the preview lists every empty folder with its path, empty chains included', JSON.stringify(listed) === '["Home","Hobbies","Home › Garden","Work › Clients › Contracts"]', JSON.stringify(listed));
+  await page.click('#empty-dlg button[value=cancel]');
+  check('FLD-17: Cancel deletes nothing', !(await calls('delete_empty_folders')).length && (await tree()).includes('Home'));
+  await page.click('#more summary');
+  await page.click('#tree-deleteempty');
+  await page.waitForSelector('#empty-dlg[open]');
+  await page.click('#empty-dlg button[value=delete]');
+  await idle();
+  check('FLD-17: Delete removes them in one store call, and the tree shows the rest', (await calls('delete_empty_folders')).length === 1 && JSON.stringify(await tree()) === '["Bookmarks","Work"]' && /Deleted 4 empty folders/.test(await status()), `${JSON.stringify(await tree())} ${await status()}`);
+  await page.keyboard.press('Control+z');
+  await idle();
+  check('FLD-17: Ctrl+Z brings them all back in one step', (await tree()).includes('Home') && (await tree()).includes('Hobbies'), JSON.stringify(await tree()));
+  await page.click('#more summary');
+  await page.click('#tree-deleteempty');
+  await page.waitForSelector('#empty-dlg[open]');
+  await page.click('#empty-dlg button[value=delete]');
+  await idle();
+  await page.click('#more summary');
+  await page.click('#tree-deleteempty');
+  await idle();
+  check('FLD-17: with none left it says so and opens no dialog', /No empty folders/.test(await status()) && !(await page.isVisible('#empty-dlg')), await status());
+}
+
+// Top bar dropdowns (#3773): Display opens over the page like the others (no reflow, search box
+// keeps its width), one is open at a time, Esc and an outside click close it. TOPBAR_SHOTS=<dir>
+// saves the screenshots and prints the numbers.
+{
+  const bar = () => page.evaluate(() => ({ h: document.querySelector('header').getBoundingClientRect().height, q: document.getElementById('q').getBoundingClientRect().width }));
+  const open = () => page.$$eval('header details[open]', (els) => els.map((e) => e.id));
+  for (const [w, h] of [[1320, 820], [1024, 700]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.mouse.click(w / 2, h - 5);
+    const before = await bar();
+    await page.click('#display summary');
+    const after = await bar();
+    if (process.env.TOPBAR_SHOTS) {
+      process.stdout.write(`${w}: bar ${before.h}->${after.h} px, search ${before.q}->${after.q} px\n`);
+      await page.screenshot({ path: path.join(process.env.TOPBAR_SHOTS, `${w === 1320 ? 'wide' : 'narrow'}-display.png`) });
+    }
+    check(`${w} wide: opening Display leaves the top bar height and the search box width alone`, before.h === after.h && before.q === after.q, `${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+    await page.click('#display summary');
+  }
+  await page.setViewportSize({ width: 1320, height: 820 });
+  await page.click('#display summary');
+  await page.click('#opts summary');
+  check('opening one drop-down closes the others', JSON.stringify(await open()) === '["opts"]', JSON.stringify(await open()));
+  await page.click('#more summary');
+  check('only one drop-down is open at a time (Options, then more)', JSON.stringify(await open()) === '["more"]', JSON.stringify(await open()));
+  await page.click('#display summary');
+  await page.keyboard.press('Escape');
+  check('Esc closes the open drop-down and puts focus back on its button', !(await open()).length && (await page.evaluate(() => document.activeElement === document.querySelector('#display summary'))));
+  await page.click('#display summary');
+  await page.mouse.click(660, 700);
+  check('a click outside closes it', !(await open()).length);
+}
+
+// Top bar (#3773 item 2): checkbox rows are one line, every control has a tooltip and a name, and
+// the shortcuts in the tooltips are the ones the F1 list shows.
+{
+  if (process.env.TOPBAR_SHOTS) {
+    for (const [w, h] of [[1320, 820], [1024, 700]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.mouse.click(w / 2, h - 5);
+      await page.screenshot({ path: path.join(process.env.TOPBAR_SHOTS, `${w}-toolbar-after2.png`), clip: { x: 0, y: 0, width: w, height: 60 } });
+      await page.click('#display summary');
+      await page.screenshot({ path: path.join(process.env.TOPBAR_SHOTS, `${w}-display-after2.png`), clip: { x: 0, y: 0, width: w, height: 240 } });
+      await page.click('#display summary');
+    }
+    await page.setViewportSize({ width: 1320, height: 820 });
+  }
+  for (const m of ['opts', 'cols', 'display']) {
+    if (m === 'cols') { await page.click('#view-table'); }
+    await page.click(`#${m} summary`);
+    const rows = await page.$$eval(`#${m} .menu label:has(input[type=checkbox])`, (ls) => ls.map((l) => {
+      const b = l.querySelector('input').getBoundingClientRect(), r = l.getBoundingClientRect();
+      const range = document.createRange(); range.selectNodeContents(l);
+      const t = [...range.getClientRects()].filter((x) => x.width > 0).pop();
+      return { sameRow: Math.abs((b.top + b.bottom) / 2 - (r.top + r.bottom) / 2) < 6 && b.left < r.left + 20 && t && Math.abs((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2) < 8, b: [b.left, b.top, b.height], r: [r.left, r.top, r.height] };
+    }));
+    check(`#${m} menu: every checkbox sits on one line with its label (${rows.length})`, rows.length > 0 && rows.every((x) => x.sameRow), JSON.stringify(rows.filter((x) => !x.sameRow)));
+    await page.click(`#${m} summary`);
+    if (m === 'cols') await page.click('#view-cards');
+  }
+  await page.evaluate(() => document.getElementById('cols').hidden = false);
+  const ctl = await page.$$eval('header > input, header > button, header > select, header summary, header .seg button, header .menu > button', (els) => els.map((e) => ({
+    id: e.id || e.textContent.trim(), title: e.title, name: e.getAttribute('aria-label') || e.textContent.trim() })));
+  const bad = ctl.filter((c) => !c.title.trim() || !c.name);
+  check(`every top-bar control and ⋯ item has a tooltip and an accessible name (${ctl.length})`, ctl.length >= 20 && !bad.length, JSON.stringify(bad));
+  const iconBtns = await page.$$eval('#save-search, #undo, #redo, #more summary', (els) => els.map((e) => ({ id: e.id || 'more', svg: !!e.querySelector('svg[aria-hidden=true]'), text: e.textContent.trim() })));
+  check('star, undo, redo and more are SVG icons with no glyph text', iconBtns.every((i) => i.svg && !i.text), JSON.stringify(iconBtns));
+  const keysList = await page.$$eval('#keys-dlg td:first-child', (els) => els.map((e) => e.textContent));
+  const quoted = ctl.map((c) => [c.id, (c.title.match(/\(([^()]*(?:Ctrl|Alt|F\d+|Insert)[^()]*)\)\s*$/) || [])[1]]).filter(([, k]) => k);
+  const notInF1 = quoted.filter(([, k]) => !keysList.some((cell) => cell.split(/ or | \/ /).includes(k) || cell === k));
+  check(`tooltip shortcuts match the F1 list (${quoted.map(([i, k]) => `${i}=${k}`).join(', ')})`, quoted.length >= 8 && !notInF1.length, JSON.stringify(notInF1));
+  await page.evaluate(() => document.getElementById('cols').hidden = true);
+}
+
 // F1 list (SYS-09, Q18): every folder key that works now is listed.
 {
   const keys = await page.$$eval('#keys-dlg td:first-child', (els) => els.map((e) => e.textContent));
-  const want = ['Ctrl+Shift+N', 'F2 / Del', 'Ctrl+M', 'Ctrl+X', 'Ctrl+V', 'F10', 'Ctrl+Shift+F', 'Ctrl+Shift+L', 'Ctrl+D', 'Ctrl+L'];
+  const want = ['Ctrl+Shift+N', 'F2 or Space / Del', 'Letters', 'Num + / Num − / Num *', '↑ ↓ ← → Home End', 'Ctrl+M', 'Ctrl+X', 'Ctrl+V', 'F10', 'Ctrl+Shift+F', 'Ctrl+Shift+L', 'Ctrl+D', 'Ctrl+L', 'Backspace', 'F5', 'Menu'];
   const missing = want.filter((k) => !keys.includes(k));
   check('the F1 list names every built folder key', !missing.length, `missing ${missing.join(', ')}`);
 }

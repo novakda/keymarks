@@ -52,7 +52,14 @@ So this project is two things:
 - **A folder tree, Explorer style.** Folders sit beside the list, the way Windows Explorer
   shows them, and the list shows the chosen folder. Create, rename and delete folders in
   place, **Move to folder** or drag and drop, and **Sort folder** by title, URL, last visit
-  or date added. Every change is one undo step.
+  or date added. Every change is one undo step. Expand all, Collapse all and Collapse
+  others are in the folder and ⋯ menus. The tree works from the keyboard as Explorer's does:
+  arrows, Home/End, Backspace for the parent folder, type a name's first letters to jump,
+  F2 or Space to rename in place, keypad * + − to expand everything below, expand and
+  collapse. **Delete empty folders…** (⋯ menu) previews the folders with nothing in or below
+  them, then deletes them in one undo step; the top folder, the New Item Folder and folders
+  with a note stay. F5 runs the current search again, and Keymarks reopens on the folder
+  and bookmark you left.
 - **Multi-folder selection and Explorer-style Cut/Paste.** Select several folders at once
   (Ctrl/Shift click), cut them with Ctrl+X and paste with Ctrl+V; cut items are dimmed
   and nothing moves until you paste, and Esc cancels. Deleting a folder deletes its subtree, and the confirmation shows the
@@ -104,7 +111,7 @@ So this project is two things:
 - **Search knows the folders.** Folder names count as words (`sea eng` finds what sits in
   "Search engines"); the Folder field and column show the path. Search everywhere or only
   in the selected folder and below (Ctrl+Shift+F); Show in folder (Ctrl+Shift+L) finds a
-  result in the tree.
+  result in the tree; Find similar (bookmark menu) searches a link's site in the URL field.
 - **Lossless Powermarks import, and export back.** It reads `pm35.htm` byte for byte and
   repairs text the original had stored double- or triple-encoded, even when one field mixes
   encodings. It can write a `pm35.htm` the original program can open again, or a bookmarks
@@ -204,7 +211,7 @@ A few decisions worth noting:
 - **Real-data tests** (optional, `PM35_REAL=…\pm35.htm cargo test -- --ignored`): import,
   round-trip and timing on a real collection, an exact-undo check after a full cleanup, and
   both export formats read back field by field.
-- **End-to-end** (`e2e/`: `pnpm smoke`, 86 checks, and `pnpm folders`, 47): starts the real app with WebView2's
+- **End-to-end** (`e2e/`: `pnpm smoke`, 86 checks, and `pnpm folders`, 48): starts the real app with WebView2's
   debugging port open and drives it with Playwright. It types queries, switches modes,
   sorts, scrolls to the last row, edits, deletes, undoes, checks single-instance, and runs
   a link check against a local test server (it never contacts real sites).
